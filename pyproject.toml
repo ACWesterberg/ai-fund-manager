@@ -13,7 +13,7 @@ dependencies = [
     "pydantic-settings>=2.0",
     # Data
     "pandas>=2.0",
-    "yfinance>=0.2.40",
+    "yfinance>=1.8",          # older releases fail every .news call, and the callers read that as "no news"
     "lxml>=5.0",          # yfinance's earnings-date table; without it every lookup fails
     "feedparser>=6.0",
     "requests>=2.31",

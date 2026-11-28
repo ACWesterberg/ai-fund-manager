@@ -77,6 +77,10 @@ class DataConfig:
     lookback_days: int = 252
     news_feeds: list[str] = field(default_factory=list)
     macro_feeds: list[str] = field(default_factory=list)
+    # Each candidate's own MFN press releases (matched by ISIN) join the weekly
+    # run's headlines. The all-companies feed is not used: it can only be
+    # matched by words in the text, which tied one release to 52 names.
+    mfn_news: bool = False
     sentiment: SentimentConfig = field(default_factory=SentimentConfig)
 
 

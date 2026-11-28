@@ -90,6 +90,8 @@ features + screen (top_n, held/pinned forced in) ──▶ news + FinBERT (candi
 
 News and FinBERT run on **screener candidates only**, never the full universe — that is the step that would otherwise dominate the run.
 
+With `data.mfn_news: true` (the Nordic real fund only) each candidate's own MFN feed is read for one week of press releases and merged into the headlines before FinBERT. MFN's all-companies feed is not used: its items can only be matched by words in the text, and one Volvo release matched 52 names. `check-news` and sleeve reviews do not read MFN.
+
 Each saved run also writes `data/archive/<fund>/<run_id>.json.gz` (`state/archive.py`): every screened name's score, rank and features plus the raw fundamentals cache, and `sampling_log` keeps each consensus sample. These are the inputs that cannot be re-downloaded later — the screener baseline, the unbought candidates and the minority proposals. Advisory: a failed write never stops a run.
 
 ---
@@ -222,6 +224,7 @@ src/fundmgr/data/market_hours.py   Exchange calendars: is_exchange_open, dominan
                                    is_trading_day, next_session
 src/fundmgr/data/prices.py         TickerFeatures + feature build
 src/fundmgr/data/release.py        Statement/report reading (gpt-4o-mini)
+src/fundmgr/data/mfn.py            MFN press releases per company, matched by exact ISIN
 src/fundmgr/data/insiders.py       FI insider register (PDMR) export reader, matched by ISIN
 src/fundmgr/engine/volume_study.py / insider_study.py  Free base-rate studies for flow signals
 src/fundmgr/paper.py               Sleeves: create_portfolio, parse_structured_portfolio, kill judging

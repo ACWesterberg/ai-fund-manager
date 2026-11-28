@@ -305,6 +305,10 @@ def review_run_id(ticker: str, source: str, date: str) -> str:
     return f"{date}-{source}-{ticker.upper()}"
 
 
+HIGH_CONVICTION = 0.75
+MEDIUM_CONVICTION = 0.55
+
+
 class Store:
     def __init__(self, db_path: Path):
         self.db_path = db_path
@@ -1751,7 +1755,12 @@ class Store:
 
     @staticmethod
     def _calibration_bucket(confidence: float) -> str:
-        return "high" if confidence >= 0.7 else "medium" if confidence >= 0.4 else "low"
+        # The bands the decision schema gives the model (engine/schema.py: 0.75+
+        # high, 0.55-0.74 medium, 0.40-0.54 starter). At 0.7/0.4 the "low" band
+        # held almost nothing, because the model is told not to buy below 0.40,
+        # so the high-vs-low comparison could almost never be made.
+        return ("high" if confidence >= HIGH_CONVICTION
+                else "medium" if confidence >= MEDIUM_CONVICTION else "low")
 
     def _calibration_rows(self, horizon_days: int | None) -> list:
         # Run decisions only: "your high-confidence buy calls" must keep

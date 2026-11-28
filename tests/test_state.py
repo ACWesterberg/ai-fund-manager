@@ -57,6 +57,18 @@ def test_buy_updates_position_and_cash(store):
     assert store.get_cash() == pytest.approx(46_997.0)
 
 
+def test_a_sell_that_leaves_float_dust_closes_the_position(store):
+    """The global sim kept 1e-13 of PLT.OL and check-stops sold it every 15 minutes."""
+    store.initialise(50_000)
+    for shares in (0.1, 0.2):
+        store.apply_fill(Transaction(ticker="PLT.OL", side="buy", shares=shares,
+                                     price_sek=100.0, fee_sek=1.0, source="fill"))
+    store.apply_fill(Transaction(ticker="PLT.OL", side="sell", shares=0.3,
+                                 price_sek=100.0, fee_sek=1.0, source="fill"))
+    assert 0.1 + 0.2 - 0.3 > 0
+    assert store.get_positions() == []
+
+
 def test_sell_updates_position_and_cash(store):
     store.initialise(50_000)
     buy = Transaction(

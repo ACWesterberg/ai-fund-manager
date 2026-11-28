@@ -105,8 +105,59 @@ rests on. Recommend trim or exit only for a reason you can name: thesis broken, 
 valuation stretched past the target, or a position too large for the account.
 - Use only what is shown and what you reliably know about the company. Where \
 the figures are missing, say so in the reason instead of inventing them.
+- Plan from where the company stands on today's date, which is given at the top. \
+Read the dated news before writing: an event that has already happened — a trial \
+readout, an approval, a deal, a share issue — is a fact to build on, never a \
+condition to wait for. A criterion must describe something still ahead.
+- The fundamentals are from the last report and can be older than the news. \
+Where the news shows they have changed since (cash raised, shares issued, debt \
+repaid), say so and reason from the news.
+- If your own knowledge of a company stops before the news shown, the news wins. \
+If neither tells you where a pending event stands, say that plainly in the \
+reason instead of assuming it is still pending.
 - Return one plan for every ticker in the holdings list, using the ticker exactly.
 """
+
+NEWS_ITEMS = 8
+NEWS_SUMMARY_CHARS = 300
+
+
+def _news_day(published: str) -> str:
+    """The feed's timestamp as YYYY-MM-DD; '' when it carries none."""
+    text = str(published or "").strip()
+    if not text:
+        return ""
+    if text.isdigit():
+        try:
+            return datetime.fromtimestamp(int(text), timezone.utc).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return text[:10]
+
+
+def _news_block(ticker: str) -> list[str]:
+    """Dated headlines with their summaries, newest first.
+
+    Titles alone, undated, were not enough: SLS's Phase 3 trial had read out and
+    the company had raised $150M eleven days earlier, the feed said so in the
+    summaries, and the plan still told the investor to wait for the trial.
+    """
+    try:
+        from fundmgr.evidence import news_items
+        items = news_items(ticker, max_items=NEWS_ITEMS)
+    except Exception:
+        return []
+    rows = sorted(((_news_day(i.get("published")), i) for i in items),
+                  key=lambda r: r[0], reverse=True)
+    lines: list[str] = []
+    for day, item in rows:
+        head = f"  - {day or 'undated'}: {item['headline']}"
+        if item.get("publisher"):
+            head += f" ({item['publisher']})"
+        lines.append(head)
+        if item.get("summary"):
+            lines.append(f"      {item['summary'][:NEWS_SUMMARY_CHARS]}")
+    return lines
 
 
 def _fundamentals_block(store: Store, ticker: str) -> str:
@@ -149,6 +200,8 @@ def build_context(meta: dict, store: Store, tickers: list[str],
     nav = sum(value.values()) + cash
 
     lines = [
+        f"Today's date: {datetime.now(timezone.utc).strftime('%Y-%m-%d')}",
+        "",
         f"## Account: {meta['name']}",
         f"Value {nav:,.0f} SEK, of which cash {cash:,.0f} SEK "
         f"({(cash / nav * 100) if nav else 0:.1f}%). {len(positions)} holdings.",
@@ -174,11 +227,12 @@ def build_context(meta: dict, store: Store, tickers: list[str],
             + f"weight {value[t] / nav * 100 if nav else 0:.1f}%")
         fund = _fundamentals_block(store, t)
         if fund:
-            lines.append(f"Fundamentals: {fund}")
+            lines.append(f"Fundamentals (last report): {fund}")
         if headlines:
-            news = paper._recent_headlines(t, max_items=5)
-            if news:
-                lines.append("Recent headlines:\n" + "\n".join(f"  - {h}" for h in news))
+            news = _news_block(t)
+            lines.append("Recent news, newest first:" if news else
+                         "Recent news: none found — do not assume nothing has happened.")
+            lines += news
     lines += ["", "Write a monitoring plan for each holding listed under "
               "'Holdings to plan'. Return AccountPlans JSON."]
     return "\n".join(lines)

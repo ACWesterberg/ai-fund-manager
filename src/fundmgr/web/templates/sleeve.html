@@ -301,7 +301,7 @@
         {% set st = account.stances.get(h.ticker) if account and account.stances else none %}
         {% if st and st.stance in ('exit', 'trim', 'add') %}
           <span class="sl-chip {{ 'tone-red' if st.stance == 'exit' else 'tone-amber' if st.stance == 'trim' else 'tone-emerald' }}" title="The app's view, {{ st.stance_at }}">
-            <span class="material-symbols-outlined">sync</span>view: {{ st.stance }}</span>
+            <span class="material-symbols-outlined">sync</span>view: {{ st.stance }}{% if st.stance_trade and st.stance_trade.shares %} {{ "{:,}".format(st.stance_trade.shares) }}{% endif %}</span>
         {% endif %}
         <span class="material-symbols-outlined sl-chev">expand_more</span>
       </div>
@@ -310,6 +310,15 @@
     {% if st %}
     <p class="text-[12px] text-slate-400 mt-2"><span class="text-slate-500">The app's view ({{ st.stance_at }}):</span>
       <b class="text-slate-200">{{ st.stance }}</b>{% if st.stance_reason %} — {{ st.stance_reason }}{% endif %}</p>
+    {% if st.stance_trade %}
+    <p class="text-[12px] text-slate-300 mt-1"><span class="text-slate-500">Suggested size:</span>
+      {{ st.trade_text }}
+      {% if st.stance_trade.ticket_url %}
+      <a href="{{ st.stance_trade.ticket_url }}" target="_blank" rel="noopener noreferrer"
+         class="ml-1 text-teal-400 hover:text-teal-300 font-semibold">Open the order in Montrose →</a>
+      <span class="text-slate-500">(you set the limit and approve it there)</span>
+      {% endif %}</p>
+    {% endif %}
     {% endif %}
 
     <div class="sl-hbody">

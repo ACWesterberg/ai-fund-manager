@@ -517,7 +517,8 @@ def _account_ctx(store, slug: str) -> dict:
         "last_sync": (store.get_meta(accounts.LAST_SYNC_KEY) or "")[:16].replace("T", " "),
         "montrose": store.get_meta(accounts.MONTROSE_KEY) or "",
         "unplanned": [t for t in held if not kill.get(t)],
-        "stances": {t: notes[t] for t in held if (notes.get(t) or {}).get("stance")},
+        "stances": {t: {**notes[t], "trade_text": accounts.trade_line(notes[t].get("stance_trade"))}
+                    for t in held if (notes.get(t) or {}).get("stance")},
         "plan_running": running,
     }
 

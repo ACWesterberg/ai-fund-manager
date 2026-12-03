@@ -165,7 +165,12 @@ def create_tickets(account_name: str, lines: list[TicketLine], known: dict[str, 
         for t in lines:
             if t.problem:
                 continue
-            t.orderbook_id, t.montrose, t.problem = resolve_orderbook(t.ticker, instruments, known, search)
+            if t.orderbook_id:
+                # Already certain: the orderbook the caller read the holding from.
+                t.montrose = (instruments.get(str(t.orderbook_id)) or {}).get("ticker")
+            else:
+                t.orderbook_id, t.montrose, t.problem = resolve_orderbook(
+                    t.ticker, instruments, known, search)
             if t.problem:
                 continue
             try:

@@ -3266,6 +3266,11 @@ def _account_write_plans(slug: str, tickers: list[str] | None, overwrite: bool) 
     for p in plans:
         written = ", ".join(p["written"]) or "nothing new (already planned)"
         click.echo(f"  {p['ticker']:<12} {p['stance']:<5} {p['stance_reason']}")
+        if p.get("trade"):
+            from fundmgr.accounts import trade_line
+            click.echo(f"  {'':<12} {trade_line(p['trade'])}")
+            if p["trade"].get("ticket_url"):
+                click.echo(f"  {'':<12} ticket: {p['trade']['ticket_url']}")
         click.echo(f"  {'':<12} wrote: {written}")
 
 

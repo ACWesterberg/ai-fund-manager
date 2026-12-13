@@ -2043,10 +2043,14 @@ def rules_book_cmd(capital: float, size: int, min_cap_msek: float, min_fscore: i
         click.echo(f"  – {line}")
     for n, pick in enumerate(selection.picks, 1):
         click.echo(f"  {n:>2}. {pick.ticker:<14} {pick.name[:32]:<33} {pick.reason}")
+    for problem in selection.problems():
+        click.echo(f"  ⚠ {problem}")
 
     try:
         if have_book:
             log = rules_book.rebalance(selection, universe, dry_run=dry_run)
+        elif dry_run and selection.problems():
+            log = ["Dry run: the book would not open on this selection."]
         elif dry_run:
             log = [f"Dry run: the book would open with {capital:,.0f} SEK across these "
                    f"{len(selection.picks)} names." if len(selection.picks) == rule.size else

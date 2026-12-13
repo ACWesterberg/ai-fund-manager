@@ -46,6 +46,15 @@ REBALANCE_DAYS = 91
 TRIM_AT = 1.5                 # the paper engine's drift line: 1.5× target weight
 TURNOVER_WINDOW = 60          # sessions behind the median daily turnover
 MAX_SCORED = 60               # F-scores fetched per selection before giving up
+# Yahoo throttles without saying so: statements come back empty and `.info`
+# without a market cap, which reads exactly like a company that has neither.
+# On 13 Dec every one of 39 candidates came back with no statements minutes
+# after the same names had scored, and half the universe had no market cap.
+# Taken at face value that skips the strongest names and books whatever got
+# through. In the five-month replay no candidate lacked statements, so more
+# than a few missing is a failed fetch, not a finding.
+MAX_UNSCORED = 3
+MAX_UNSIZED_SHARE = 0.25
 HISTORY_DAYS = 420            # calendar days of prices a ranking needs
 _fees = FeeConfig()
 
@@ -88,6 +97,20 @@ class Selection:
     dropped: list[str] = field(default_factory=list)     # "TICKER: why", in ranking order
     rankable: int = 0
     unsized: int = 0
+    unscored: int = 0
+
+    def problems(self) -> list[str]:
+        """Why this selection cannot be trusted enough to book; empty when it can."""
+        out = []
+        if self.rankable and self.unsized > MAX_UNSIZED_SHARE * self.rankable:
+            out.append(f"{self.unsized} of {self.rankable} rankable names have no market cap in "
+                       "the fundamentals cache. A weekly run fills it; until then the size "
+                       "floor would be choosing among the names Yahoo happened to answer for.")
+        if self.unscored > MAX_UNSCORED:
+            out.append(f"Yahoo returned no statements for {self.unscored} of the first names "
+                       "checked, which is what throttling looks like. The F-score filter "
+                       "would be dropping names for a failed fetch.")
+        return out
 
 
 def company_key(ticker: UniverseTicker) -> str:
@@ -146,13 +169,15 @@ def select(store, tickers: list[UniverseTicker], rule: Rule, caps: dict[str, flo
 
     held: set[str] = set()
     for momentum, t, cap in ranked[:MAX_SCORED]:
-        if len(out.picks) == rule.size:
+        if len(out.picks) == rule.size or out.unscored > MAX_UNSCORED:
             break
         keys = {company_key(t)} | ({t.isin} if t.isin else set())
         if keys & held:
             out.dropped.append(f"{t.yahoo_ticker}: second listing of a company already picked")
             continue
         result = score(t.yahoo_ticker, day)
+        if result is None:
+            out.unscored += 1
         if result is None or result.known < rule.min_fscore_known:
             out.dropped.append(f"{t.yahoo_ticker}: no usable F-score"
                                f"{f' ({result.label})' if result else ''}")
@@ -213,6 +238,8 @@ def _record(store, selection: Selection, rule: Rule, today: str) -> None:
 
 def create(selection: Selection, rule: Rule, capital_sek: float, benchmark: str) -> list[str]:
     """Open the book: every pick bought at live prices, equal weight."""
+    if selection.problems():
+        raise ValueError("Not opened: " + " ".join(selection.problems()))
     if len(selection.picks) < rule.size:
         raise ValueError(f"Only {len(selection.picks)} of {rule.size} names passed the rule; "
                          "not opening a short book.")
@@ -279,6 +306,8 @@ def rebalance(selection: Selection, universe: list[UniverseTicker],
 
     meta, store = paper.open_portfolio(slug())
     rule = book_rule(store)
+    if selection.problems():
+        return ["Not rebalanced: " + " ".join(selection.problems())]
     if len(selection.picks) < rule.size:
         return [f"Only {len(selection.picks)} of {rule.size} names passed the rule; "
                 "the book is left as it is."]

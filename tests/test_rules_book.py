@@ -262,3 +262,50 @@ def test_the_daily_tracker_marks_it_and_calls_no_model(market, monkeypatch):
     log = paper.track_portfolio(rules_book.slug())
     assert any(line.startswith("NAV ") for line in log)
     assert "Rules-only book" in log[-1]
+
+
+# ── A throttled Yahoo must not choose the book ────────────────────────────────
+
+def test_missing_statements_across_the_board_stop_the_selection(store):
+    tickers = [_ticker(f"N{n}.ST") for n in range(12)]
+    for n, t in enumerate(tickers):
+        _save(store, t.yahoo_ticker, 0.004 - n * 0.0002)
+    answered = {"N8.ST", "N9.ST"}                     # only the weakest two got through
+    selection = rules_book.select(
+        store, tickers, Rule(size=2), {t.yahoo_ticker: 5000.0 for t in tickers},
+        fx=lambda c: 1.0, score=lambda tk, day: _f(7) if tk in answered else None)
+    assert selection.picks == [] and selection.unscored == rules_book.MAX_UNSCORED + 1
+    assert "throttling" in selection.problems()[0]
+
+
+def test_a_few_names_without_statements_are_just_passed_over(store):
+    tickers = [_ticker(f"N{n}.ST") for n in range(6)]
+    for n, t in enumerate(tickers):
+        _save(store, t.yahoo_ticker, 0.004 - n * 0.0002)
+    selection = rules_book.select(
+        store, tickers, Rule(size=2), {t.yahoo_ticker: 5000.0 for t in tickers},
+        fx=lambda c: 1.0, score=lambda tk, day: None if tk in {"N0.ST", "N1.ST"} else _f(7))
+    assert [p.ticker for p in selection.picks] == ["N2.ST", "N3.ST"]
+    assert selection.problems() == []
+
+
+def test_a_half_empty_market_cap_cache_stops_the_selection(store):
+    tickers = [_ticker(f"N{n}.ST") for n in range(8)]
+    for n, t in enumerate(tickers):
+        _save(store, t.yahoo_ticker, 0.004 - n * 0.0002)
+    selection = _select(store, tickers, caps={"N6.ST": 5000.0, "N7.ST": 5000.0})
+    assert selection.unsized == 6 and "no market cap" in selection.problems()[0]
+
+
+def test_an_untrustworthy_selection_books_nothing(market):
+    bad = _selection("AAA.ST", "BBB.ST")
+    bad.unscored = rules_book.MAX_UNSCORED + 1
+    with pytest.raises(ValueError, match="Not opened"):
+        rules_book.create(bad, Rule(size=2), 100_000, "^OMXSPI")
+    assert not rules_book.exists()
+    _open()
+    bad = _selection("AAA.ST", "CCC.ST")
+    bad.rankable, bad.unsized = 100, 60
+    assert rules_book.rebalance(bad, UNIVERSE)[0].startswith("Not rebalanced")
+    book = paper.open_portfolio(rules_book.slug())[1]
+    assert {p.ticker for p in book.get_positions()} == {"AAA.ST", "BBB.ST"}

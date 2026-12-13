@@ -42,7 +42,7 @@ fees:
 
 data:
   price_provider: yfinance
-  lookback_days: 252        # ~1 trading year
+  lookback_days: 400        # calendar days, about 275 sessions: MA200 needs 200, a 12-month return 252
   news_feeds:
     - "https://www.avanza.se/placera/rss/senaste-analyserna.rss"  # Swedish broker analysis
     - "https://www.di.se/rss"                                      # Dagens Industri (SE)
@@ -128,7 +128,12 @@ shadow:
   # A second pair per run: the same prompt with its lessons removed. Measures
   # whether the lessons injected each week actually improve decisions. Needs
   # `fund shadow-variant no_lessons` once on the Pi. Skipped on a run with no lessons.
-  variants: [no_lessons]
+  # A third pair: the same run with the screener's candidates replaced by the
+  # top names on 3/6/12-month momentum above 500M SEK, each with its F-score.
+  # Measures whether the model decides better from a formula's shortlist. Needs
+  # `fund shadow-variant rules_shortlist` once on the host; about five more
+  # heavy calls a week. Skipped, with a line in the log, until that is done.
+  variants: [no_lessons, rules_shortlist]
 
 # Prompt optimizer (`fund optimize`: bounded instruction search; MIPRO retired).
 optimizer:

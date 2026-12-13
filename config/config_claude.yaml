@@ -37,7 +37,7 @@ fees:
 
 data:
   price_provider: yfinance
-  lookback_days: 252
+  lookback_days: 400        # calendar days, about 275 sessions: MA200 needs 200, a 12-month return 252
   news_feeds:
     - "https://feeds.bbci.co.uk/news/business/rss.xml"
     - "https://www.cnbc.com/id/100003114/device/rss/rss.html"

@@ -1376,8 +1376,19 @@ def track_portfolio(slug: str) -> list[str]:
     # criterion phrased around growth or margins has both a current number and a
     # direction of travel to be judged against. Optional dependency — a book on
     # a machine without financedata just keeps whatever is already cached.
+    # A rules-only book (engine/rules_book.py) is a yardstick, not a monitored
+    # position: no kill criteria, no earnings heads-ups, no drift alerts, and no
+    # model reading its outcomes for lessons. It is marked and scored, nothing else.
+    rules_only = bool(store.get_meta("paper_rules"))
     watched = sorted(set(tickers) | set(json.loads(
         store.get_meta("paper_target_weights") or "{}")))
+    if rules_only:
+        from fundmgr.engine.evaluator import evaluate_pending_outcomes
+        from fundmgr.config import AppConfig
+        scored = evaluate_pending_outcomes(
+            store, lookback_days=AppConfig().evaluation_horizon_days)
+        log.append(f"Rules-only book: {len(scored)} outcome(s) scored, no watches, no lessons")
+        return log
     if watched:
         try:
             from fundmgr.data.fundamentals import fetch_and_cache_fundamentals

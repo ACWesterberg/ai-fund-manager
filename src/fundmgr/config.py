@@ -74,7 +74,7 @@ class SentimentConfig:
 @dataclass
 class DataConfig:
     price_provider: str = "yfinance"
-    lookback_days: int = 252
+    lookback_days: int = 400         # calendar days, not sessions — see prices.MIN_LOOKBACK_DAYS
     news_feeds: list[str] = field(default_factory=list)
     macro_feeds: list[str] = field(default_factory=list)
     # Each candidate's own MFN press releases (matched by ISIN) join the weekly

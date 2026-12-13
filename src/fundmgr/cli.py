@@ -273,6 +273,23 @@ def _notify_run_failed(cfg, exc: Exception, dry_run: bool) -> None:
     )
 
 
+def _news_for_run(cfg, news_tickers: list) -> dict[str, list[dict]]:
+    """The general feeds' headlines plus, when switched on, each name's own MFN
+    releases. MFN is advisory: if it fails, the run keeps the feeds' news."""
+    ticker_news = (fetch_news(cfg.data.news_feeds, news_tickers, max_age_hours=72)
+                   if cfg.data.news_feeds else {})
+    if cfg.data.mfn_news:
+        try:
+            releases = fetch_mfn_news(news_tickers, cfg.db_path.parent / "mfn_slugs.json")
+        except Exception as exc:
+            click.echo(f"      ⚠ MFN releases skipped: {exc}", err=True)
+        else:
+            click.echo(f"      MFN: {sum(len(v) for v in releases.values())} releases "
+                       f"across {len(releases)} tickers")
+            ticker_news = merge_news(ticker_news, releases)
+    return ticker_news
+
+
 def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                 skip_macro: bool, skip_fundamentals: bool) -> None:
     """The pipeline behind `fund run`, after the pause, lock and holiday gates."""
@@ -379,9 +396,38 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
         click.echo(f"      Screener: {len(screened_features)} candidates → LLM "
                    f"({screened_out} filtered out, held positions always included)")
 
+    # The rules_shortlist shadow arm is shown a differently chosen candidate
+    # list. It is built here, while the data is live, and only recorded: the
+    # decision below never sees it, and any failure costs the shadow pair only.
+    # A managed region or style mix is the screener's job; no formula list then.
+    from fundmgr.engine import shortlist
+    alt_shortlist = None
+    if (shortlist.VARIANT in cfg.shadow.variants
+            and not (cfg.risk.region_targets or cfg.risk.style_targets)):
+        try:
+            from fundmgr.data.fx import rate_to_sek as _to_sek
+            rates: dict[str, float | None] = {}
+
+            def _rate(currency: str) -> float | None:
+                if currency not in rates:
+                    rates[currency] = _to_sek(currency, store)
+                return rates[currency]
+
+            alt_shortlist = shortlist.build(features, store, tickers, held_tickers | pinned,
+                                            cfg.screener.top_n, _rate)
+            overlap = len(set(alt_shortlist.tickers) & set(screened_features))
+            click.echo(f"      Rules shortlist (shadow arm): {len(alt_shortlist.tickers)} names, "
+                       f"{overlap} of them also on the screener's list")
+        except Exception as exc:
+            click.echo(f"      Rules shortlist unavailable: {exc}", err=True)
+
     # ── Step 6: News + FinBERT — screener candidates only (not full universe) ─
     if not skip_news and (cfg.data.news_feeds or cfg.data.mfn_news):
         news_symbols = set(screened_features.keys()) | held_tickers
+        if alt_shortlist is not None:
+            # The shadow arm is judged on its decision; without headlines for
+            # its own candidates it would be judged on thinner information.
+            news_symbols |= set(alt_shortlist.tickers)
         news_tickers = [t for t in tickers if t.yahoo_ticker in news_symbols]
         click.echo(
             f"\n[6/6] Fetching news for {len(news_tickers)} screener candidates "
@@ -499,7 +545,9 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
     # Archive FX for all shown candidates, including alternatives we do not buy.
     # Missing rates remain missing; offline comparisons must not invent parity.
     if cfg.fx_to_sek:
-        for currency in sorted({f.currency for f in screened_features.values()} - {"SEK"}):
+        shown_features = list(screened_features.values()) + (
+            [features[t] for t in alt_shortlist.tickers] if alt_shortlist is not None else [])
+        for currency in sorted({f.currency for f in shown_features} - {"SEK"}):
             try:
                 rate = rate_to_sek(currency, store)
             except Exception as exc:
@@ -511,6 +559,35 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                 fx_cache.pop(currency, None)
 
     system_msg, user_msg, prompt_fields = build_prompt(effective_cfg, snap, screened_features, store, run_id, macro_block=macro_block)
+
+    # Render the shadow arm's universe now, with the same sentiment and prices
+    # the real prompt just used, and keep the features of the names only it was
+    # shown: its pair is priced on a copy of the case widened by exactly those
+    # (experiments.variant_snapshot). The run's own case is not touched.
+    alternatives = None
+    if alt_shortlist is not None:
+        try:
+            if cfg.fx_to_sek:
+                alt_shortlist.drop({t for t in alt_shortlist.ranked
+                                    if features[t].currency != "SEK"
+                                    and features[t].currency not in fx_cache})
+            fetched = shortlist.attach_fscores(alt_shortlist, store)
+            alt_features = {t: features[t] for t in alt_shortlist.tickers}
+            from dataclasses import asdict
+            from fundmgr.engine.prompt import alternative_universe_block
+            alternatives = {shortlist.VARIANT: {
+                "universe": alternative_universe_block(
+                    effective_cfg, alt_features, {p.ticker for p in snap.positions},
+                    alt_shortlist.ranked, alt_shortlist.selection_note(),
+                    alt_shortlist.annotations()),
+                "tickers": alt_shortlist.tickers,
+                "features": {t: asdict(f) for t, f in alt_features.items()
+                             if t not in screened_features},
+            }}
+            click.echo(f"      Rules shortlist recorded: {len(alt_shortlist.fscores)} with an "
+                       f"F-score ({fetched} fetched this run)")
+        except Exception as exc:
+            click.echo(f"      Rules shortlist not recorded: {exc}", err=True)
 
     # ── Call LLM (with optional consensus sampling) ───────────────────────────
     n_samples = effective_cfg.llm.n_samples
@@ -552,7 +629,7 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
             prompt_snapshot=snapshot_to_dict(
                 snap, system_msg, user_msg, prompt_fields, effective_cfg,
                 features=screened_features, universe_tickers=universe_tickers,
-                fx_rates=fx_cache,
+                fx_rates=fx_cache, alternatives=alternatives,
             ),
             llm_response=raw_response,
             guardrail_log=json.dumps(guardrail_result.to_log()),
@@ -761,8 +838,10 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                            f"`fund shadow-variant {variant}` before the next run.", err=True)
                 continue
             try:
-                shadow_path = record_forward(cfg, json.loads(rec.prompt_snapshot), run_id,
-                                             tickers, candidate_path=str(vpath), incumbent=production)
+                from fundmgr.engine.experiments import variant_snapshot
+                shadow_path = record_forward(
+                    cfg, variant_snapshot(json.loads(rec.prompt_snapshot), variant), run_id,
+                    tickers, candidate_path=str(vpath), incumbent=production)
                 if shadow_path:
                     click.echo(f"  Forward comparison ({variant}) recorded: {shadow_path}")
             except Exception as exc:
@@ -773,23 +852,6 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                            + (f" — {result['error']}" if result.get("error") else ""))
         except Exception as exc:
             click.echo(f"  Shadow collection unavailable: {exc}", err=True)
-
-
-def _news_for_run(cfg, news_tickers: list) -> dict[str, list[dict]]:
-    """The general feeds' headlines plus, when switched on, each name's own MFN
-    releases. MFN is advisory: if it fails, the run keeps the feeds' news."""
-    ticker_news = (fetch_news(cfg.data.news_feeds, news_tickers, max_age_hours=72)
-                   if cfg.data.news_feeds else {})
-    if cfg.data.mfn_news:
-        try:
-            releases = fetch_mfn_news(news_tickers, cfg.db_path.parent / "mfn_slugs.json")
-        except Exception as exc:
-            click.echo(f"      ⚠ MFN releases skipped: {exc}", err=True)
-        else:
-            click.echo(f"      MFN: {sum(len(v) for v in releases.values())} releases "
-                       f"across {len(releases)} tickers")
-            ticker_news = merge_news(ticker_news, releases)
-    return ticker_news
 
 
 def _print_feature_table(features, cfg):
@@ -1984,6 +2046,118 @@ def report_study(years: int, limit: int | None):
     click.echo(format_study(result))
 
 
+@cli.command("fscore")
+@click.argument("tickers", nargs=-1, required=True)
+@click.option("--as-of", default=None, metavar="YYYY-MM-DD",
+              help="Score as it stood on this date: only fiscal years reported by then.")
+def fscore_cmd(tickers: tuple[str, ...], as_of: str | None):
+    """Free: Piotroski's F-score for one or more Yahoo tickers, test by test.
+
+    Nine yes/no tests on the last two annual reports. A test the statements
+    cannot answer is shown as unknown and left out of the total.
+    """
+    from fundmgr.data.fscore import TESTS, fetch
+    if as_of:
+        try:
+            date.fromisoformat(as_of)
+        except ValueError as exc:
+            raise click.BadParameter("use YYYY-MM-DD", param_hint="--as-of") from exc
+    for ticker in tickers:
+        result = fetch(ticker.upper(), as_of)
+        if result is None:
+            click.echo(f"\n{ticker.upper()}: no two comparable fiscal years in Yahoo's statements.")
+            continue
+        click.echo(f"\n{ticker.upper()}: F-score {result.label}  "
+                   f"(year to {result.year_end} against the year to {result.prior_year_end})")
+        for key, text in TESTS.items():
+            mark = {True: "✓", False: "✗", None: "?"}[result.tests[key]]
+            click.echo(f"  {mark} {text}")
+
+
+@cli.command("rules-book")
+@click.option("--capital", default=100_000.0, show_default=True, type=click.FloatRange(10_000),
+              help="Paper money the book opens with, in SEK. Used when it is created.")
+@click.option("--size", default=10, show_default=True, type=click.IntRange(3, 30),
+              help="Names held. Used when the book is created.")
+@click.option("--min-cap-msek", default=2000.0, show_default=True, type=click.FloatRange(0.0),
+              help="Market cap floor in millions of SEK. Used when the book is created.")
+@click.option("--min-fscore", default=5, show_default=True, type=click.IntRange(0, 9),
+              help="F-score a name needs, of nine. Used when the book is created.")
+@click.option("--if-due", is_flag=True,
+              help="Do nothing unless the book is missing or its quarter is up (for cron).")
+@click.option("--force", is_flag=True, help="Rebalance now even if the quarter is not up.")
+@click.option("--dry-run", is_flag=True, help="Show the selection and the trades; book nothing.")
+@click.option("--notify", is_flag=True, help="Send the result on Telegram when something was booked.")
+def rules_book_cmd(capital: float, size: int, min_cap_msek: float, min_fscore: int,
+                   if_due: bool, force: bool, dry_run: bool, notify: bool):
+    """Free: the rules-only paper book the model is measured against.
+
+    Top names by 3/6/12-month momentum above a size floor that pass the
+    F-score, equal weight, rebalanced every quarter. The first run opens the
+    book; later runs rebalance it by the rule it was opened with. No model calls.
+    """
+    from fundmgr import paper
+    from fundmgr.engine import rules_book
+    from fundmgr.engine.momentum_study import cached_caps_msek
+    from fundmgr.engine.report_events import _fetch_history
+
+    cfg, store = _get_store()
+    universe = get_enabled_tickers(cfg.universe_path)
+    have_book = rules_book.exists()
+    if have_book:
+        _, book = paper.open_portfolio(rules_book.slug())
+        rule = rules_book.book_rule(book)
+        if not (force or dry_run or rules_book.due(book)):
+            if not if_due:
+                click.echo(f"Not due: next rebalance {rules_book.next_rebalance(book)}. "
+                           "--force rebalances now, --dry-run shows what it would do.")
+            return
+    else:
+        rule = rules_book.Rule(size=size, min_cap_msek=min_cap_msek, min_fscore=min_fscore)
+    click.echo(f"Rule: {rule.describe()}")
+
+    click.echo(f"  Checking price history for {len(universe)} names…")
+    _fetch_history(store, universe, rules_book.HISTORY_DAYS, click.echo)
+    caps = cached_caps_msek(store, universe)
+    selection = rules_book.select(store, universe, rule, caps)
+    click.echo(f"  {selection.rankable} rankable names; {selection.unsized} of them have no "
+               "market cap in the fundamentals cache and were left out.")
+    for line in selection.dropped:
+        click.echo(f"  – {line}")
+    for n, pick in enumerate(selection.picks, 1):
+        click.echo(f"  {n:>2}. {pick.ticker:<14} {pick.name[:32]:<33} {pick.reason}")
+    for problem in selection.problems():
+        click.echo(f"  ⚠ {problem}")
+
+    try:
+        if have_book:
+            log = rules_book.rebalance(selection, universe, dry_run=dry_run)
+        elif dry_run and selection.problems():
+            log = ["Dry run: the book would not open on this selection."]
+        elif dry_run:
+            log = [f"Dry run: the book would open with {capital:,.0f} SEK across these "
+                   f"{len(selection.picks)} names." if len(selection.picks) == rule.size else
+                   f"Dry run: only {len(selection.picks)} of {rule.size} names passed; "
+                   "the book would not open."]
+        else:
+            shut = rules_book.closed_venues([p.ticker for p in selection.picks], universe)
+            if shut:
+                log = [f"Not opened: the venue is shut for {', '.join(shut)}. Trying again next run."]
+            else:
+                log = rules_book.create(selection, rule, capital, cfg.benchmark)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for line in log:
+        click.echo(f"  {line}")
+    booked = not dry_run and any(line.startswith(("✓", "BUY", "SELL")) for line in log)
+    if notify and booked:
+        from fundmgr.notify.send import send_telegram
+        import html
+        send_telegram("📐 <b>Rules baseline</b> "
+                      f"{'rebalanced' if have_book else 'opened'}\n"
+                      + html.escape("\n".join(log[:25])))
+
+
 @cli.command("volume-study")
 @click.option("--ratio", default=2.5, show_default=True, type=click.FloatRange(1.0),
               help="A day counts as heavy at this multiple of its 20-day average volume.")
@@ -1998,6 +2172,28 @@ def volume_study_cmd(ratio: float):
     cfg, store = _get_store()
     result = run_study(store, cfg, get_enabled_tickers(cfg.universe_path), ratio=ratio,
                        echo=click.echo)
+    click.echo(format_study(result))
+
+
+@cli.command("momentum-study")
+@click.option("--years", default=5, show_default=True, type=click.IntRange(2, 10),
+              help="How much price history to rank and score on.")
+@click.option("--top", default=None, type=click.IntRange(5),
+              help="Names taken from each ranking (default: this fund's screener.top_n).")
+@click.option("--min-cap-msek", default=0.0, show_default=True, type=click.FloatRange(0.0),
+              help="Leave out names below this market cap today, in millions of SEK.")
+@click.option("--no-fetch", is_flag=True, help="Use the price cache as it stands.")
+def momentum_study_cmd(years: int, top: int | None, min_cap_msek: float, no_fetch: bool):
+    """Free: did the screener's top names or the 3/6/12-month momentum leaders do better?
+
+    Replays both rankings at every month end on this fund's universe and scores
+    each list against the index 20, 28 and 63 trading days on. No model calls.
+    Slow the first time: it fetches the price history it needs.
+    """
+    from fundmgr.engine.momentum_study import format_study, run_study
+    cfg, store = _get_store()
+    result = run_study(store, cfg, get_enabled_tickers(cfg.universe_path), years=years, top=top,
+                       min_cap_msek=min_cap_msek, fetch=not no_fetch, echo=click.echo)
     click.echo(format_study(result))
 
 
@@ -3287,6 +3483,11 @@ def _account_write_plans(slug: str, tickers: list[str] | None, overwrite: bool) 
     for p in plans:
         written = ", ".join(p["written"]) or "nothing new (already planned)"
         click.echo(f"  {p['ticker']:<12} {p['stance']:<5} {p['stance_reason']}")
+        if p.get("trade"):
+            from fundmgr.accounts import trade_line
+            click.echo(f"  {'':<12} {trade_line(p['trade'])}")
+            if p["trade"].get("ticket_url"):
+                click.echo(f"  {'':<12} ticket: {p['trade']['ticket_url']}")
         click.echo(f"  {'':<12} wrote: {written}")
 
 
@@ -4361,8 +4562,12 @@ def evaluate_guidance_cmd(roots, min_periods, output):
         raise click.ClickException(str(exc)) from exc
     for group in report["groups"]:
         variant = group["identity"].get("variant")
+        # What a positive advantage says depends on what the candidate arm changed.
+        meaning = {"rules_shortlist": "the model decided better from the formula's shortlist "
+                                      "than from the screener's list"}.get(
+            variant, "the incumbent's addition cost return")
         label = (f"variant {variant} (candidate arm = {variant}; a positive advantage means "
-                 "the incumbent's addition cost return)" if variant else "guidance candidate")
+                 f"{meaning})" if variant else "guidance candidate")
         click.echo(f"{group['identity']['fund_id']} {group['group'][:12]} [{label}]: {group['status']} "
                    f"({group['scored_selected_periods']}/{group['matured_selected_periods']} matured non-overlapping periods scored)")
     click.echo(f"Evidence report saved: {output}. Descriptive only; no promotion.")

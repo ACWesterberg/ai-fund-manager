@@ -598,3 +598,151 @@ def test_account_view_rides_on_each_holding_not_a_second_list(client):
     assert "Over target after the run-up" in page
     assert "<th>Holding</th><th>View</th>" not in page
     assert page.count('id="h-AAPL"') == 1
+
+
+# ── A view comes with a size ──────────────────────────────────────────────────
+
+def test_size_stance_turns_a_weight_into_whole_shares():
+    size = account_plan.size_stance
+    assert size("hold", None, shares=10, price_sek=100, nav=10_000) is None
+
+    trim = size("trim", 5, shares=10, price_sek=100, nav=10_000)        # 10% → 5%
+    assert (trim["side"], trim["shares"], trim["sek"]) == ("sell", 5, 500)
+    assert trim["from_weight_pct"] == 10 and trim["to_weight_pct"] == 5
+
+    add = size("add", 12.5, shares=10, price_sek=100, nav=10_000)       # 2.5 shares → 2
+    assert (add["side"], add["shares"], add["to_weight_pct"]) == ("buy", 2, 12)
+
+    # An exit sells what is held whatever weight came with it.
+    assert size("exit", 3, shares=10.5, price_sek=100, nav=10_000)["shares"] == 10
+
+    # A view the numbers cannot back is reported, never rounded into a guess.
+    assert "weight" in size("trim", None, shares=10, price_sek=100, nav=10_000)["problem"]
+    assert "not below" in size("trim", 15, shares=10, price_sek=100, nav=10_000)["problem"]
+    assert "not above" in size("add", 8, shares=10, price_sek=100, nav=10_000)["problem"]
+    assert "one share" in size("add", 10.5, shares=10, price_sek=100, nav=10_000)["problem"]
+    assert "price" in size("trim", 5, shares=10, price_sek=None, nav=10_000)["problem"]
+
+
+def test_a_trim_is_sized_recorded_and_shown(paper_dir, mock_market, sent, monkeypatch):
+    slug = _account()
+    _meta, store = paper.open_portfolio(slug)
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="trim", suggested_weight_pct=40),
+                            _plan("VOLV-B.ST", stance="add")])           # an add with no weight
+    out = {p["ticker"]: p for p in account_plan.write_plans(slug)}
+
+    trade = out["AAPL"]["trade"]
+    assert trade["side"] == "sell" and trade["shares"] >= 1
+    assert trade["to_weight_pct"] < trade["from_weight_pct"]
+    assert trade["to_weight_pct"] >= 40                  # whole shares never overshoot
+    assert "shares" not in out["VOLV-B.ST"]["trade"]
+
+    notes = json.loads(store.get_meta("paper_position_notes"))
+    assert notes["AAPL"]["stance_trade"]["shares"] == trade["shares"]
+    actions = {a["ticker"]: a for a in json.loads(store.get_last_recommendation().actions_json)}
+    assert actions["AAPL"]["shares"] == trade["shares"] and actions["AAPL"]["sek_estimate"] > 0
+
+    assert f"Sell {trade['shares']:,} share" in sent[0]
+    assert "No size suggested" in sent[0]                # the add says why it has none
+
+    # A later hold drops the size with the view it came from.
+    _fake_llm(monkeypatch, [_plan("AAPL"), _plan("VOLV-B.ST")])
+    account_plan.write_plans(slug)
+    notes = json.loads(store.get_meta("paper_position_notes"))
+    assert "stance_trade" not in notes["AAPL"] and "stance_trade" not in notes["VOLV-B.ST"]
+
+
+def test_an_unpriced_holding_blocks_every_size(paper_dir, mock_market, sent, monkeypatch):
+    slug = _account()
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="trim", suggested_weight_pct=40),
+                            _plan("VOLV-B.ST")])
+    real = paper.sek_prices_for
+    monkeypatch.setattr(paper, "sek_prices_for", lambda store, tickers, cmap, native: {
+        t: v for t, v in real(store, tickers, cmap, native).items() if t != "VOLV-B.ST"})
+    out = {p["ticker"]: p for p in account_plan.write_plans(slug)}
+    assert "VOLV-B.ST" in out["AAPL"]["trade"]["problem"]
+    assert "shares" not in out["AAPL"]["trade"]
+
+
+def test_adds_beyond_the_cash_are_said():
+    trades = {"A": {"side": "buy", "shares": 3, "sek": 5000},
+              "B": {"side": "sell", "shares": 1, "sek": 1000}}
+    assert account_plan.funding_note(trades, 6000) == ""
+    assert "still leaves it short" in account_plan.funding_note(trades, 1000)
+    assert "which covers it" in account_plan.funding_note(trades, 4500)
+    del trades["B"]
+    assert "deposit" in account_plan.funding_note(trades, 1000)
+
+
+def test_tickets_use_the_orderbook_the_account_holds(paper_dir, mock_market, fake_montrose,
+                                                     monkeypatch):
+    import fundmgr.broker.montrose as m
+    import fundmgr.notify.send as send_mod
+    calls: list[tuple] = []
+    monkeypatch.setattr(send_mod, "send_telegram",
+                        lambda text, **kw: calls.append((text, kw)) or True)
+    real_plans = account_plan.write_plans
+    monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
+    slug, _log = accounts.create_from_montrose("Svenska aktier")
+    monkeypatch.setattr(account_plan, "write_plans", real_plans)
+
+    made: list[tuple] = []
+    base = m.Session
+
+    class Session(base):
+        def create_trade_ticket(self, side, orderbook_id, quantity, account_id):
+            made.append((side, orderbook_id, quantity, account_id))
+            return f"https://app.montrose.io/trade?ticketId=t{len(made)}"
+    monkeypatch.setattr(m, "Session", Session)
+
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="exit"),
+                            _plan("VOLV-B.ST", stance="add", suggested_weight_pct=30)])
+    out = {p["ticker"]: p for p in account_plan.write_plans(slug)}
+
+    # Sells first, each on the orderbook the holding was read from, in this account.
+    assert made[0] == ("Sell", 12, 5, "A1")
+    assert made[1][:2] == ("Buy", 11) and made[1][3] == "A1"
+    assert out["AAPL"]["trade"]["ticket_url"].endswith("t1")
+    text, kw = calls[-1]
+    assert [row[0][0] for row in kw["buttons"]] == [
+        "SELL 5 AAPL", f"BUY {made[1][2]} VOLV-B.ST"]
+    assert "nothing is placed until you do" in text
+
+    # Once the sale is in the account, the size and its ticket are gone.
+    fake_montrose["holdings"]["A1"]["positions"] = [
+        p for p in fake_montrose["holdings"]["A1"]["positions"] if p["orderbookId"] != 12]
+    monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
+    accounts.sync_account(slug, notify=False)
+    _meta, store = paper.open_portfolio(slug)
+    notes = json.loads(store.get_meta("paper_position_notes"))
+    assert "stance_trade" not in notes.get("AAPL", {})
+    assert notes["VOLV-B.ST"]["stance_trade"]["ticket_url"]
+
+
+def test_a_failed_ticket_keeps_the_size(paper_dir, mock_market, fake_montrose, sent, monkeypatch):
+    real_plans = account_plan.write_plans
+    monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
+    slug, _log = accounts.create_from_montrose("Svenska aktier")
+    monkeypatch.setattr(account_plan, "write_plans", real_plans)
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="exit"), _plan("VOLV-B.ST")])
+    out = {p["ticker"]: p for p in account_plan.write_plans(slug)}   # the fake has no ticket tool
+    assert out["AAPL"]["trade"]["shares"] == 5
+    assert "ticket_url" not in out["AAPL"]["trade"]
+    assert "No Montrose ticket" in sent[-1]
+
+
+def test_the_size_shows_on_the_holding(client):
+    client.post("/accounts/create-from-snapshot", data={
+        "name": "Utländska aktier", "snapshot_text": json.dumps(SNAPSHOT),
+        "benchmark": "URTH"}, follow_redirects=False)
+    _meta, store = paper.open_portfolio("utlandska-aktier")
+    store.set_meta("paper_position_notes", json.dumps({
+        "AAPL": {"stance": "trim", "stance_reason": "Too large", "stance_at": "2026-12-03",
+                 "stance_trade": {"side": "sell", "shares": 2, "sek": 4000.0,
+                                  "from_weight_pct": 71.4, "to_weight_pct": 42.9,
+                                  "ticket_url": "https://app.montrose.io/trade?ticketId=x"}},
+    }))
+    page = client.get("/accounts/utlandska-aktier").text
+    assert "view: trim 2" in page
+    assert "Sell 2 shares ≈ 4,000 SEK → 42.9% of the account (now 71.4%)" in page
+    assert 'href="https://app.montrose.io/trade?ticketId=x"' in page

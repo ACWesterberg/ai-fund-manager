@@ -18,7 +18,12 @@ knowing the rest of the book. Each name comes back with:
   • max_drawdown_pct — the review line, anchored to today's price;
   • horizon_months — when to re-run the thesis;
   • a stance (hold / add / trim / exit) with its reason — advice, recorded as the
-    account's latest decision so the dashboard shows it, and never executed.
+    account's latest decision so the dashboard shows it, and never executed;
+  • for a trim, add or exit, a size: the weight the model would move the name
+    to, turned here into whole shares and SEK at marked prices. "Trim" with no
+    amount left the arithmetic to the investor. On an account linked to
+    Montrose each sized trade also gets a ticket — a pre-filled order screen
+    the investor approves or ignores, never an order.
 
 Writes only into empty fields unless `overwrite` is set: a criterion you have
 since rewritten by hand is yours, and regenerating must not quietly replace it.
@@ -26,6 +31,7 @@ since rewritten by hand is yours, and regenerating must not quietly replace it.
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from datetime import datetime, timezone
@@ -72,7 +78,9 @@ class PositionPlan(BaseModel):
         default=None, ge=1, le=36, description="Months until the thesis should be re-run")
     suggested_weight_pct: float | None = Field(
         default=None, ge=0, le=100,
-        description="For trim/add: the % of account value you would move it to. 0 for exit.")
+        description=("Required for trim and add: the % of account value the position "
+                     "should end at — below its weight today for a trim, above it for an "
+                     "add. 0 for exit, null for hold."))
     next_earnings: str | None = Field(
         default=None, description="Next report date YYYY-MM-DD if you know it, else null")
 
@@ -103,6 +111,10 @@ at the level your thesis actually implies. Don't anchor on the investor's cost.
 - The stance is your honest view today. Hold is a decision too; say what it \
 rests on. Recommend trim or exit only for a reason you can name: thesis broken, \
 valuation stretched past the target, or a position too large for the account.
+- A trim or an add needs a size: give suggested_weight_pct, the share of \
+account value the position should end at. It is turned into a share count the \
+investor can act on, so name the level you mean. Adds are paid from the cash \
+shown plus whatever your own trims and exits free — do not suggest more.
 - Use only what is shown and what you reliably know about the company. Where \
 the figures are missing, say so in the reason instead of inventing them.
 - Return one plan for every ticker in the holdings list, using the ticker exactly.
@@ -246,6 +258,8 @@ def install(store: Store, meta: dict, plan: PositionPlan, *, overwrite: bool = F
         note["next_earnings"] = plan.next_earnings
     note["stance"] = plan.stance
     note["stance_reason"] = plan.stance_reason
+    # The size belongs to the stance it came with; write_plans sets the new one.
+    note.pop("stance_trade", None)
     note["stance_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     notes[t] = note
     store.set_meta("paper_position_notes", json.dumps(notes))
@@ -255,8 +269,82 @@ def install(store: Store, meta: dict, plan: PositionPlan, *, overwrite: bool = F
 _SIDE = {"hold": "hold", "add": "buy", "trim": "sell", "exit": "sell"}
 
 
+def size_stance(stance: str, target_weight_pct: float | None, *, shares: float,
+                price_sek: float | None, nav: float) -> dict | None:
+    """Whole shares that move a holding to the weight its stance names.
+
+    None for a hold. Otherwise side/shares/sek and the weights before and
+    after, or a `problem` saying why there is no size — a stance the numbers
+    cannot back is reported as that, never rounded into a guess.
+    """
+    if stance not in ("add", "trim", "exit"):
+        return None
+    side = _SIDE[stance]
+    if not price_sek or price_sek <= 0 or nav <= 0:
+        return {"side": side, "problem": "no marked price to size it from"}
+    now = shares * price_sek / nav * 100
+    whole = math.floor(shares + 1e-9)
+    if stance == "exit" or (stance == "trim" and target_weight_pct == 0):
+        n, target = whole, 0.0
+    elif target_weight_pct is None:
+        return {"side": side, "problem": "the view came without a weight to move to"}
+    elif stance == "trim":
+        if target_weight_pct >= now:
+            return {"side": side, "problem": f"suggested {target_weight_pct:g}% is not below "
+                                             f"today's {now:.1f}%"}
+        target = float(target_weight_pct)
+        n = min(math.floor((now - target) / 100 * nav / price_sek + 1e-9), whole)
+    else:
+        if target_weight_pct <= now:
+            return {"side": side, "problem": f"suggested {target_weight_pct:g}% is not above "
+                                             f"today's {now:.1f}%"}
+        target = float(target_weight_pct)
+        n = math.floor((target - now) / 100 * nav / price_sek + 1e-9)
+    if n <= 0:
+        return {"side": side, "problem": "the change rounds to less than one share"}
+    left = shares - n if side == "sell" else shares + n
+    return {"side": side, "shares": int(n), "sek": round(n * price_sek, 2),
+            "from_weight_pct": round(now, 1), "target_weight_pct": round(target, 1),
+            "to_weight_pct": round(left * price_sek / nav * 100, 1)}
+
+
+def _add_tickets(store: Store, trades: dict[str, dict]) -> None:
+    """A Montrose ticket for each sized trade, on an account linked to Montrose.
+
+    The orderbook is the one the account's own holdings were read from, so a
+    ticket names the listing actually held. Advisory: a failure costs the
+    button, and the size is still reported.
+    """
+    from fundmgr import accounts
+    account = store.get_meta(accounts.MONTROSE_KEY)
+    sized = {t: tr for t, tr in trades.items() if tr.get("shares")}
+    if not account or not sized:
+        return
+    try:
+        from fundmgr.broker import tickets as tk
+        held_ob: dict[str, list[int]] = {}
+        for key, ticker in json.loads(store.get_meta(accounts.ISIN_KEY) or "{}").items():
+            if key.startswith("ob:") and key[3:].isdigit():
+                held_ob.setdefault(ticker, []).append(int(key[3:]))
+        lines = []
+        for t, tr in sized.items():
+            ob = held_ob.get(t) or []
+            lines.append(tk.TicketLine(ticker=t, side=tr["side"], shares=tr["shares"],
+                                       orderbook_id=ob[0] if len(ob) == 1 else None))
+        lines.sort(key=lambda ln: 0 if ln.side == "sell" else 1)
+        tk.create_tickets(account, lines, accounts._known_symbols(store))
+        for ln in lines:
+            if ln.url:
+                trades[ln.ticker]["ticket_url"] = ln.url
+            elif ln.problem:
+                trades[ln.ticker]["ticket_problem"] = ln.problem
+    except Exception as e:
+        for tr in sized.values():
+            tr["ticket_problem"] = f"Montrose ticket not made: {e}"
+
+
 def _record(store: Store, slug: str, result: AccountPlans, weights: dict[str, float],
-            model: str) -> str:
+            model: str, trades: dict[str, dict] | None = None) -> str:
     """Keep the stances as the account's latest decision, so the dashboard shows
     them. Advice only: nothing seeds an outcome or touches the ledger."""
     now = datetime.now(timezone.utc)
@@ -265,12 +353,14 @@ def _record(store: Store, slug: str, result: AccountPlans, weights: dict[str, fl
     actions = []
     for p in result.plans:
         weight = weights.get(p.ticker, 0.0)
+        trade = (trades or {}).get(p.ticker) or {}
         target = 0.0 if p.stance == "exit" else (
             p.suggested_weight_pct if p.suggested_weight_pct is not None
             and p.stance in ("add", "trim") else weight)
         actions.append({
             "ticker": p.ticker, "side": _SIDE[p.stance], "target_weight_pct": round(target, 2),
-            "confidence": None, "sek_estimate": 0,
+            "confidence": None, "sek_estimate": trade.get("sek") or 0,
+            "shares": trade.get("shares"),
             "thesis": f"{p.stance.upper()}: {p.stance_reason}",
             "kill_criterion": p.kill_criterion, "add_criterion": p.add_criterion,
             "target_price": p.target_price, "stop_loss_pct": None,
@@ -314,12 +404,18 @@ def write_plans(slug: str, tickers: list[str] | None = None, *, overwrite: bool 
     sek = paper.sek_prices_for(store, held, meta["currency_map"],
                                {t: v for t, v in native.items() if v})
     positions = store.get_positions()
-    nav = sum(p.shares * sek.get(p.ticker, p.avg_cost_sek) for p in positions) + store.get_cash()
+    cash = store.get_cash()
+    nav = sum(p.shares * sek.get(p.ticker, p.avg_cost_sek) for p in positions) + cash
     weights = {p.ticker: p.shares * sek.get(p.ticker, p.avg_cost_sek) / nav * 100
                for p in positions} if nav else {}
+    # A weight is a share of the whole book: with one holding at cost for want
+    # of a price, every size would rest on a NAV that is partly a guess.
+    unpriced = sorted(p.ticker for p in positions if p.ticker not in sek)
+    shares_held = {p.ticker: p.shares for p in positions}
 
     out: list[dict] = []
     seen: set[str] = set()
+    trades: dict[str, dict] = {}
     for plan in result.plans:
         plan.ticker = plan.ticker.strip().upper()
         if plan.ticker not in wanted or plan.ticker in seen:
@@ -328,18 +424,61 @@ def write_plans(slug: str, tickers: list[str] | None = None, *, overwrite: bool 
         written = install(store, meta, plan, overwrite=overwrite)
         out.append({**plan.model_dump(), "written": written,
                     "currency": meta["currency_map"].get(plan.ticker, "")})
+        if plan.stance == "hold":
+            continue
+        trades[plan.ticker] = (
+            {"side": _SIDE[plan.stance],
+             "problem": f"no price for {', '.join(unpriced)}, so the account's value is incomplete"}
+            if unpriced else
+            size_stance(plan.stance, plan.suggested_weight_pct,
+                        shares=shares_held[plan.ticker], price_sek=sek.get(plan.ticker), nav=nav))
+    _add_tickets(store, trades)
+    if trades:
+        notes = json.loads(store.get_meta("paper_position_notes") or "{}")
+        for t, trade in trades.items():
+            notes.setdefault(t, {})["stance_trade"] = trade
+        store.set_meta("paper_position_notes", json.dumps(notes))
+        for row in out:
+            if row["ticker"] in trades:
+                row["trade"] = trades[row["ticker"]]
     result.plans = [p for p in result.plans if p.ticker in seen]
-    _record(store, slug, result, weights, cfg.llm.model_id)
+    _record(store, slug, result, weights, cfg.llm.model_id, trades)
 
     if notify and out:
         from fundmgr.notify.send import send_telegram
-        send_telegram(format_plans_message(meta["name"], result.summary, out,
-                                           missing=[t for t in wanted if t not in seen]))
+        text = format_plans_message(meta["name"], result.summary, out,
+                                    missing=[t for t in wanted if t not in seen],
+                                    funding=funding_note(trades, cash))
+        buttons = ticket_buttons(out)
+        send_telegram(text, **({"buttons": buttons} if buttons else {}))
     return out
 
 
+def funding_note(trades: dict[str, dict], cash: float) -> str:
+    """Say so when the suggested adds cost more than the cash in the account."""
+    buys = sum(t.get("sek") or 0 for t in trades.values() if t["side"] == "buy")
+    if buys <= max(cash, 0) + 0.5:
+        return ""
+    sells = sum(t.get("sek") or 0 for t in trades.values() if t["side"] == "sell")
+    note = (f"The suggested adds come to {buys:,.0f} SEK against {max(cash, 0):,.0f} SEK "
+            "in cash")
+    if sells:
+        covered = "which covers it" if cash + sells >= buys else "which still leaves it short"
+        return f"{note}; the suggested sells would free {sells:,.0f} SEK, {covered}."
+    return note + " — the rest needs a deposit or a sale first."
+
+
+def ticket_buttons(plans: list[dict]) -> list[list[tuple[str, str]]]:
+    """One URL button per ticket, sells first."""
+    rows = [(p["trade"]["side"], p["ticker"], p["trade"]) for p in plans
+            if (p.get("trade") or {}).get("ticket_url")]
+    rows.sort(key=lambda r: 0 if r[0] == "sell" else 1)
+    return [[(f"{side.upper()} {tr['shares']} {ticker}", tr["ticket_url"])]
+            for side, ticker, tr in rows]
+
+
 def format_plans_message(name: str, summary: str, plans: list[dict],
-                         missing: list[str] | None = None) -> str:
+                         missing: list[str] | None = None, funding: str = "") -> str:
     from fundmgr.accounts import _esc, plan_lines
 
     act = [p for p in plans if p["stance"] != "hold"]
@@ -349,8 +488,13 @@ def format_plans_message(name: str, summary: str, plans: list[dict],
     for p in act + [p for p in plans if p["stance"] == "hold"]:
         lines.append(f"\n<b>{_esc(p['ticker'])}</b>")
         lines += ["  " + s for s in plan_lines(p)]
+    if funding:
+        lines.append(f"\n💰 {_esc(funding)}")
     if missing:
         lines.append(f"\n⚠ No plan came back for: {', '.join(_esc(t) for t in missing)}")
+    if ticket_buttons(plans):
+        lines.append("\n🎫 Each button opens a filled-in order in Montrose. Set the limit and "
+                     "approve it there, or leave it — nothing is placed until you do.")
     lines.append("\nAdvice only — nothing is traded. Edit any line on the dashboard.")
     return "\n".join(lines)
 

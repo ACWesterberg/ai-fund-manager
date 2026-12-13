@@ -491,6 +491,7 @@ def sync_account(slug: str, snapshot=None, *, notify: bool = True,
     store.set_meta("paper_currency_map", json.dumps(currency_map))
     _remember_isins(store, list(wanted.values()))
     _update_targets(store, changes, market)
+    _drop_stance_trades(store, [ch["ticker"] for ch in changes])
     for ch in changes:
         if ch["kind"] == "closed":
             _retire_plan(store, ch["ticker"])
@@ -617,6 +618,9 @@ def plan_lines(plan: dict) -> list[str]:
     if plan.get("stance"):
         out.append(f"{_STANCE.get(plan['stance'], plan['stance'])} — "
                    f"{_esc(plan.get('stance_reason'))}")
+    size = trade_line(plan.get("trade"))
+    if size:
+        out.append(f"📐 {_esc(size)}")
     if plan.get("kill_criterion"):
         out.append(f"Kill: {_esc(plan['kill_criterion'])}")
     if plan.get("add_criterion"):
@@ -632,6 +636,31 @@ def plan_lines(plan: dict) -> list[str]:
     if bits:
         out.append(" · ".join(bits))
     return out
+
+
+def trade_line(trade: dict | None) -> str:
+    """The size a view came with, in words: shares, SEK and the weight it moves to."""
+    if not trade:
+        return ""
+    verb = "Sell" if trade.get("side") == "sell" else "Buy"
+    if not trade.get("shares"):
+        return f"No size suggested — {trade.get('problem') or 'it could not be worked out'}."
+    text = (f"{verb} {trade['shares']:,} share{'s' if trade['shares'] != 1 else ''} "
+            f"≈ {trade['sek']:,.0f} SEK → {trade['to_weight_pct']:g}% of the account "
+            f"(now {trade['from_weight_pct']:g}%)")
+    if trade.get("ticket_problem"):
+        text += f". No Montrose ticket: {trade['ticket_problem']}"
+    return text
+
+
+def _drop_stance_trades(store: Store, tickers: list[str]) -> None:
+    """A suggested size was worked out on the holding as it stood. Once a sync
+    books a trade in the name, the share count and its ticket describe a book
+    that no longer exists; the next plan sizes it again."""
+    notes = json.loads(store.get_meta("paper_position_notes") or "{}")
+    hit = [t for t in tickers if (notes.get(t) or {}).pop("stance_trade", None)]
+    if hit:
+        store.set_meta("paper_position_notes", json.dumps(notes))
 
 
 def standing_plan_lines(store: Store, ticker: str) -> list[str]:

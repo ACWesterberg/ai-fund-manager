@@ -39,7 +39,7 @@ from typing import Callable
 import pandas as pd
 from financedata import rsi_series
 
-from fundmgr.data.prices import TickerFeatures
+from fundmgr.data.prices import BREAK_RATIO, TickerFeatures
 from fundmgr.data.screener import _score
 from fundmgr.engine.report_events import _ensure_benchmark, _fetch_history, abnormal
 from fundmgr.engine.volume_study import describe
@@ -48,7 +48,6 @@ MOMENTUM_WINDOWS = (63, 126, 252)   # 3, 6 and 12 months in sessions
 HORIZONS = (20, 28, 63)             # a month, the fund's own horizon, a quarter
 BOOK_SIZE = 10                      # the rules-only book holds ten names
 MAX_GAP_DAYS = 7                    # a name not traded for a week is not rankable
-BREAK_RATIO = 5.0                   # a one-day move past this, either way, is a data break
 MIN_POOL = 3                        # dates with fewer than MIN_POOL × top names are skipped
 
 GROUPS = ("all", "screener", "momentum", "momentum_book")

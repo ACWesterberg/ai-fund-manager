@@ -18,6 +18,27 @@ from fundmgr.state.store import Store
 # 300 calendar days is the least that leaves 200 sessions after holidays.
 MIN_LOOKBACK_DAYS = 300
 
+# A close more than 5× or under a fifth of the one before is a break in the
+# data, not a return. Yahoo leaves some reverse splits unadjusted: ATANA.ST
+# went from 0.002 to 30.00 on 2026-11-16, which the screener read as a 20-day
+# return of +1,500,000% and ranked first. The rare real move that large is
+# treated the same way; a name that has just done that is not a momentum read.
+BREAK_RATIO = 5.0
+
+
+def after_last_break(rows: list[dict]) -> list[dict]:
+    """The rows from the most recent data break on; all of them when there is none.
+
+    Returns, averages and RSI are only comparable within one price scale, so a
+    name's usable history starts at its last break. Features that need more
+    sessions than that come back empty until the history has grown again.
+    """
+    for j in range(len(rows) - 1, 0, -1):
+        before, after = rows[j - 1].get("close"), rows[j].get("close")
+        if before and after and not 1 / BREAK_RATIO <= after / before <= BREAK_RATIO:
+            return rows[j:]
+    return rows
+
 
 @dataclass
 class TickerFeatures:
@@ -292,6 +313,7 @@ def compute_features(
     rows = store.get_prices(ticker.yahoo_ticker, since_date=since_date)
     if not rows:
         return None
+    rows = after_last_break(rows)
 
     closes = pd.Series(
         [r["close"] for r in rows],

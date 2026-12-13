@@ -112,6 +112,9 @@ condition to wait for. A criterion must describe something still ahead.
 - The fundamentals are from the last report and can be older than the news. \
 Where the news shows they have changed since (cash raised, shares issued, debt \
 repaid), say so and reason from the news.
+- The news feed also carries articles about competitors and the sector. Use an \
+item as a fact about this company only if it is about this company; a rival's \
+results or deal is context at most.
 - If your own knowledge of a company stops before the news shown, the news wins. \
 If neither tells you where a pending event stands, say that plainly in the \
 reason instead of assuming it is still pending.

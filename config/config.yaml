@@ -42,7 +42,7 @@ fees:
 
 data:
   price_provider: yfinance
-  lookback_days: 252        # ~1 trading year
+  lookback_days: 400        # calendar days, about 275 sessions: MA200 needs 200, a 12-month return 252
   news_feeds:
     - "https://www.avanza.se/placera/rss/senaste-analyserna.rss"  # Swedish broker analysis
     - "https://www.di.se/rss"                                      # Dagens Industri (SE)

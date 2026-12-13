@@ -129,3 +129,40 @@ def test_volume_uses_todays_bar_once_the_session_is_over(store, monkeypatch):
     monkeypatch.setattr(prices, "_venue_open", lambda exchange: False)
     f = prices.compute_features(_ticker(), store, since)
     assert f.rel_volume == pytest.approx(2_000 / ((19 * 1_000 + 3_000) / 20), rel=1e-2)
+
+
+# ── The price window: long enough for the 200-day average ────────────────────
+
+def _weekday_series(store, calendar_days, monkeypatch):
+    """One close per weekday over the window, as the cache holds for a listed name."""
+    monkeypatch.setattr(prices, "_venue_open", lambda exchange: False)
+    today = datetime.now(timezone.utc).date()
+    rows = []
+    for i in range(calendar_days + 200, -1, -1):      # the store keeps older rows too
+        d = today - timedelta(days=i)
+        if d.weekday() < 5:
+            rows.append({"date": d.isoformat(), "open": 10, "high": 10, "low": 10,
+                         "close": 10 + (calendar_days + 200 - i) * 0.01, "volume": 1_000})
+    store.save_prices("X.ST", rows)
+    return (today - timedelta(days=calendar_days + 10)).isoformat()
+
+
+def test_the_default_window_gives_the_200_day_average_its_closes(store, monkeypatch):
+    from fundmgr.config import DataConfig
+    since = _weekday_series(store, DataConfig().lookback_days, monkeypatch)
+    assert prices.compute_features(_ticker(), store, since).above_ma200 is True
+
+
+def test_the_old_252_day_window_never_reached_200_sessions(store, monkeypatch):
+    since = _weekday_series(store, 252, monkeypatch)
+    assert prices.compute_features(_ticker(), store, since).above_ma200 is None
+
+
+def test_every_shipped_config_asks_for_enough_history():
+    from pathlib import Path
+    import yaml
+    configs = sorted((Path(__file__).parent.parent / "config").glob("config*.yaml"))
+    assert configs
+    for path in configs:
+        days = yaml.safe_load(path.read_text())["data"]["lookback_days"]
+        assert days >= prices.MIN_LOOKBACK_DAYS, f"{path.name}: {days} calendar days"

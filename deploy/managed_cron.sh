@@ -34,6 +34,10 @@ $BEGIN
 # Montrose trades → the real fund's ledger, every 30 min in trading hours: books
 # the account's own transactions (montrose.auto_book) and says what it booked.
 */30 9-21 * * 1-5 cd $REPO_DIR && .venv/bin/fund montrose-import --auto --notify >> data/logs/montrose.log 2>&1
+# Rules-only paper book (engine/rules_book.py): the formula the model is measured
+# against. Checked every weekday morning once the Nordic venues are open; it only
+# acts when the book is missing or its quarter is up. No model calls.
+15 10 * * 1-5 cd $REPO_DIR && .venv/bin/fund rules-book --if-due --notify >> data/logs/rules_book.log 2>&1
 $END
 CRON
 }
@@ -48,7 +52,7 @@ rest="$(printf '%s\n' "$current" | awk -v b="$BEGIN" -v e="$END" '
     !skip')"
 # A job already added by hand outside the block would run twice — say so, and
 # leave it to the operator rather than guess which copy to keep.
-if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan)|earnings-watch|report-check|montrose-import --auto)'; then
+if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan)|earnings-watch|report-check|montrose-import --auto|rules-book)'; then
     echo "managed_cron: managed jobs already in the crontab outside the managed block — not adding them again"
     exit 0
 fi

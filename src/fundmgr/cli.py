@@ -1980,6 +1980,28 @@ def volume_study_cmd(ratio: float):
     click.echo(format_study(result))
 
 
+@cli.command("momentum-study")
+@click.option("--years", default=5, show_default=True, type=click.IntRange(2, 10),
+              help="How much price history to rank and score on.")
+@click.option("--top", default=None, type=click.IntRange(5),
+              help="Names taken from each ranking (default: this fund's screener.top_n).")
+@click.option("--min-cap-msek", default=0.0, show_default=True, type=click.FloatRange(0.0),
+              help="Leave out names below this market cap today, in millions of SEK.")
+@click.option("--no-fetch", is_flag=True, help="Use the price cache as it stands.")
+def momentum_study_cmd(years: int, top: int | None, min_cap_msek: float, no_fetch: bool):
+    """Free: did the screener's top names or the 3/6/12-month momentum leaders do better?
+
+    Replays both rankings at every month end on this fund's universe and scores
+    each list against the index 20, 28 and 63 trading days on. No model calls.
+    Slow the first time: it fetches the price history it needs.
+    """
+    from fundmgr.engine.momentum_study import format_study, run_study
+    cfg, store = _get_store()
+    result = run_study(store, cfg, get_enabled_tickers(cfg.universe_path), years=years, top=top,
+                       min_cap_msek=min_cap_msek, fetch=not no_fetch, echo=click.echo)
+    click.echo(format_study(result))
+
+
 @cli.command("insider-study")
 @click.option("--years", default=1, show_default=True, type=click.IntRange(1, 5),
               help="How far back to read FI's insider register.")

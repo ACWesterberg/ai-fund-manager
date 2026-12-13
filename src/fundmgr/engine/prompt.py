@@ -304,33 +304,61 @@ def _features_block(
     current_tickers: set[str],
     show_region: bool = False,
     show_style: bool = False,
+    order: list[str] | None = None,
+    selection_note: str = "",
+    annotations: dict[str, str] | None = None,
 ) -> str:
+    """The candidate blocks. The last three arguments are for a shadow arm that
+    shows a differently chosen list (`engine/shortlist.py`); left at their
+    defaults this renders exactly what the weekly run has always sent."""
     held = {t: f for t, f in features.items() if t in current_tickers}
     rest = {t: f for t, f in features.items() if t not in current_tickers}
 
     # The upstream screener owns selection, including pinned/region/style slots.
     # Rendering must not silently apply a second, incompatible selection.
-    top_candidates = sorted(rest.values(), key=lambda f: (-_signal_score(f), f.ticker))
+    if order is None:
+        top_candidates = sorted(rest.values(), key=lambda f: (-_signal_score(f), f.ticker))
+    else:
+        top_candidates = [rest[t] for t in order if t in rest]
+        top_candidates += [f for t, f in sorted(rest.items()) if t not in set(order)]
 
     total_universe = len(features)
     shown = len(held) + len(top_candidates)
 
     lines = ["## Universe — Ticker Feature Blocks"]
-    lines.append(
-        f"(Showing {shown} of {total_universe} tickers: all {len(held)} held ★ "
-        f"+ top {len(top_candidates)} candidates by signal score. "
-        f"Remaining {total_universe - shown} had no notable signal this run.)\n"
-    )
+    if selection_note:
+        lines.append(f"(Showing {shown} tickers: all {len(held)} held ★ + the {selection_note}.)\n")
+    else:
+        lines.append(
+            f"(Showing {shown} of {total_universe} tickers: all {len(held)} held ★ "
+            f"+ top {len(top_candidates)} candidates by signal score. "
+            f"Remaining {total_universe - shown} had no notable signal this run.)\n"
+        )
+    annotations = annotations or {}
+
+    def block(prefix: str, f: TickerFeatures) -> None:
+        lines.append(prefix + f.to_prompt_block(show_region=show_region, show_style=show_style))
+        if f.ticker in annotations:
+            lines.append(f"  {annotations[f.ticker]}")
+        lines.append("")
 
     for f in held.values():
-        lines.append("★ " + f.to_prompt_block(show_region=show_region, show_style=show_style))
-        lines.append("")
+        block("★ ", f)
 
     for f in top_candidates:
-        lines.append("  " + f.to_prompt_block(show_region=show_region, show_style=show_style))
-        lines.append("")
+        block("  ", f)
 
     return "\n".join(lines)
+
+
+def alternative_universe_block(cfg: AppConfig, features: dict[str, TickerFeatures],
+                               current_tickers: set[str], order: list[str],
+                               selection_note: str, annotations: dict[str, str]) -> str:
+    """The universe section a shadow arm is shown in place of the screener's."""
+    return _features_block(
+        features, current_tickers,
+        show_region=bool(cfg.risk.region_targets), show_style=bool(cfg.risk.style_targets),
+        order=order, selection_note=selection_note, annotations=annotations)
 
 
 def assemble_system_prompt(mandate: str, guidance: str = "") -> str:
@@ -478,6 +506,7 @@ def snapshot_to_dict(
     features: dict[str, TickerFeatures] | None = None,
     universe_tickers: set[str] | None = None,
     fx_rates: dict[str, float] | None = None,
+    alternatives: dict[str, dict] | None = None,
 ) -> str:
     """Serialise full prompt context for the recommendation log.
 
@@ -525,4 +554,8 @@ def snapshot_to_dict(
             cfg, snap, features, universe_tickers or set(features), fields,
             system, user, fx_rates or {},
         )
+    # What a shadow arm is shown in place of part of this prompt, keyed by
+    # variant. Recorded with the run because it cannot be rebuilt afterwards.
+    if alternatives:
+        out["alternatives"] = alternatives
     return json.dumps(out)

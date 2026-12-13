@@ -166,3 +166,45 @@ def test_every_shipped_config_asks_for_enough_history():
     for path in configs:
         days = yaml.safe_load(path.read_text())["data"]["lookback_days"]
         assert days >= prices.MIN_LOOKBACK_DAYS, f"{path.name}: {days} calendar days"
+
+
+# ── An unadjusted reverse split is a break in the data, not a return ─────────
+
+def _split_series(store, monkeypatch, sessions_after: int):
+    """ATANA.ST, Nov 2026: 0.002 for a year, then 30.00 with no adjustment."""
+    monkeypatch.setattr(prices, "_venue_open", lambda exchange: False)
+    today = datetime.now(timezone.utc).date()
+    days = [today - timedelta(days=i) for i in range(400, -1, -1) if
+            (today - timedelta(days=i)).weekday() < 5]
+    rows = [{"date": d.isoformat(), "open": 0.002, "high": 0.002, "low": 0.002, "close": 0.002,
+             "volume": 250_000_000} for d in days[:-sessions_after]]
+    rows += [{"date": d.isoformat(), "open": 30.0, "high": 30.0, "low": 30.0,
+              "close": 30.0 + n * 0.1, "volume": 10_000}
+             for n, d in enumerate(days[-sessions_after:])]
+    store.save_prices("X.ST", rows)
+    return (today - timedelta(days=410)).isoformat()
+
+
+def test_a_split_jump_is_not_a_twenty_day_return(store, monkeypatch):
+    from fundmgr.data import screener
+    since = _split_series(store, monkeypatch, sessions_after=10)
+    f = prices.compute_features(_ticker(), store, since)
+    assert f.last_price == pytest.approx(30.9)
+    assert f.return_5d_pct == pytest.approx((30.9 / 30.4 - 1) * 100, abs=0.01)
+    assert f.return_20d_pct is None and f.return_60d_pct is None
+    assert f.above_ma50 is None and f.above_ma200 is None
+    assert f.rel_volume is None                 # the share count changed with the price
+    assert screener._score(f) < 5               # it scored 450,000 and ranked first
+
+
+def test_history_fills_back_in_after_the_break(store, monkeypatch):
+    since = _split_series(store, monkeypatch, sessions_after=70)
+    f = prices.compute_features(_ticker(), store, since)
+    assert f.return_20d_pct is not None and f.return_60d_pct is not None
+    assert f.above_ma50 is True and f.above_ma200 is None
+
+
+def test_an_ordinary_series_is_left_whole():
+    rows = [{"close": c} for c in (10.0, 12.0, 40.0, 9.0, 10.0)]     # 4.4× down: big, not a break
+    assert prices.after_last_break(rows) == rows
+    assert prices.after_last_break(rows + [{"close": 60.0}]) == [{"close": 60.0}]

@@ -1963,6 +1963,34 @@ def report_study(years: int, limit: int | None):
     click.echo(format_study(result))
 
 
+@cli.command("fscore")
+@click.argument("tickers", nargs=-1, required=True)
+@click.option("--as-of", default=None, metavar="YYYY-MM-DD",
+              help="Score as it stood on this date: only fiscal years reported by then.")
+def fscore_cmd(tickers: tuple[str, ...], as_of: str | None):
+    """Free: Piotroski's F-score for one or more Yahoo tickers, test by test.
+
+    Nine yes/no tests on the last two annual reports. A test the statements
+    cannot answer is shown as unknown and left out of the total.
+    """
+    from fundmgr.data.fscore import TESTS, fetch
+    if as_of:
+        try:
+            date.fromisoformat(as_of)
+        except ValueError as exc:
+            raise click.BadParameter("use YYYY-MM-DD", param_hint="--as-of") from exc
+    for ticker in tickers:
+        result = fetch(ticker.upper(), as_of)
+        if result is None:
+            click.echo(f"\n{ticker.upper()}: no two comparable fiscal years in Yahoo's statements.")
+            continue
+        click.echo(f"\n{ticker.upper()}: F-score {result.label}  "
+                   f"(year to {result.year_end} against the year to {result.prior_year_end})")
+        for key, text in TESTS.items():
+            mark = {True: "✓", False: "✗", None: "?"}[result.tests[key]]
+            click.echo(f"  {mark} {text}")
+
+
 @cli.command("volume-study")
 @click.option("--ratio", default=2.5, show_default=True, type=click.FloatRange(1.0),
               help="A day counts as heavy at this multiple of its 20-day average volume.")

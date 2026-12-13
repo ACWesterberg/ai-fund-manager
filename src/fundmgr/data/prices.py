@@ -12,6 +12,12 @@ from fundmgr.config import AppConfig, UniverseTicker
 from fundmgr.data.fundamentals import normalise_sector
 from fundmgr.state.store import Store
 
+# `lookback_days` is calendar days. It was 252, named for a trading year, which
+# is about 180 sessions: MA200 never had its 200 closes, so the screener's
+# long-trend term and the prompt's MA200 mark were empty on every name.
+# 300 calendar days is the least that leaves 200 sessions after holidays.
+MIN_LOOKBACK_DAYS = 300
+
 
 @dataclass
 class TickerFeatures:
@@ -243,7 +249,7 @@ def _count_trading_days_since(last_date_str: str) -> int:
 def fetch_and_cache_prices(
     tickers: list[UniverseTicker],
     store: Store,
-    lookback_days: int = 252,
+    lookback_days: int = 400,
     force_refresh: bool = False,
 ) -> dict[str, bool]:
     """Delegate price fetching to financedata; return dict ticker -> success."""

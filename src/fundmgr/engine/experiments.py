@@ -6,6 +6,7 @@ is an explicit buy-and-hold research convention, not a broker-fill simulation.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -31,6 +32,9 @@ FORWARD_CONVENTION = "fractional-shares_at-next-common-close_fees_total-return_v
 # keeps the incumbent's guidance and alters the frozen prompt in one named way.
 VARIANTS = {
     "no_lessons": "The incumbent prompt with its lessons block removed: do lessons help?",
+    "rules_shortlist": ("The incumbent prompt with the screener's candidates replaced by the top "
+                        "names on 3/6/12-month momentum above a size floor, each with its "
+                        "F-score: does the model decide better from a formula's shortlist?"),
 }
 Number = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -254,7 +258,40 @@ def candidate_prompt(case: Case, snapshot: dict, candidate: dict) -> tuple[str, 
         if case.user.count(needle) != 1:
             raise ValueError("The lessons block does not appear exactly once in the frozen prompt")
         return case.system, case.user.replace(needle, "", 1)
+    if variant == "rules_shortlist":
+        # The run builds the alternative list while its data is live and
+        # records the rendered block; nothing here can rebuild it later.
+        shown = str((snapshot.get("fields") or {}).get("universe") or "")
+        other = str(((snapshot.get("alternatives") or {}).get(variant) or {}).get("universe") or "")
+        if not other.strip():
+            raise ValueError("Run recorded no rules shortlist; there is no second arm to ask")
+        if other == shown:
+            raise ValueError("The rules shortlist is the screener's own list; the arms would match")
+        if not shown or case.user.count(shown) != 1:
+            raise ValueError("The universe block does not appear exactly once in the frozen prompt")
+        return case.system, case.user.replace(shown, other, 1)
     raise ValueError(f"Unknown candidate variant: {variant}")
+
+
+def variant_snapshot(snapshot: dict, variant: str) -> dict:
+    """The snapshot a variant's pair is registered and scored on.
+
+    Most variants only reword the prompt and use the run's snapshot as it is.
+    `rules_shortlist` shows its arm names the run's own case never priced, so
+    its pair gets a copy whose frozen case also covers those. The run's
+    snapshot is left alone: every name in a case needs a quote, an FX rate, an
+    exchange calendar and later a price history, and one missing piece leaves
+    the pair unscored. Widening the shared case would put the other pairs at
+    the mercy of names only this arm was shown.
+    """
+    extra = ((snapshot.get("alternatives") or {}).get(variant) or {}).get("features")
+    if not extra or not snapshot.get("evaluation_case"):
+        return snapshot
+    widened = copy.deepcopy(snapshot)
+    case = widened["evaluation_case"]
+    case["features"] = {**extra, **case["features"]}
+    case["universe"] = sorted(set(case["universe"]) | set(extra))
+    return widened
 
 
 def compare_guidance(snapshot: dict, candidate: dict, incumbent: dict | None = None) -> dict:

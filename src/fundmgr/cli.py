@@ -376,9 +376,38 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
         click.echo(f"      Screener: {len(screened_features)} candidates → LLM "
                    f"({screened_out} filtered out, held positions always included)")
 
+    # The rules_shortlist shadow arm is shown a differently chosen candidate
+    # list. It is built here, while the data is live, and only recorded: the
+    # decision below never sees it, and any failure costs the shadow pair only.
+    # A managed region or style mix is the screener's job; no formula list then.
+    from fundmgr.engine import shortlist
+    alt_shortlist = None
+    if (shortlist.VARIANT in cfg.shadow.variants
+            and not (cfg.risk.region_targets or cfg.risk.style_targets)):
+        try:
+            from fundmgr.data.fx import rate_to_sek as _to_sek
+            rates: dict[str, float | None] = {}
+
+            def _rate(currency: str) -> float | None:
+                if currency not in rates:
+                    rates[currency] = _to_sek(currency, store)
+                return rates[currency]
+
+            alt_shortlist = shortlist.build(features, store, tickers, held_tickers | pinned,
+                                            cfg.screener.top_n, _rate)
+            overlap = len(set(alt_shortlist.tickers) & set(screened_features))
+            click.echo(f"      Rules shortlist (shadow arm): {len(alt_shortlist.tickers)} names, "
+                       f"{overlap} of them also on the screener's list")
+        except Exception as exc:
+            click.echo(f"      Rules shortlist unavailable: {exc}", err=True)
+
     # ── Step 6: News + FinBERT — screener candidates only (not full universe) ─
     if not skip_news and cfg.data.news_feeds:
         news_symbols = set(screened_features.keys()) | held_tickers
+        if alt_shortlist is not None:
+            # The shadow arm is judged on its decision; without headlines for
+            # its own candidates it would be judged on thinner information.
+            news_symbols |= set(alt_shortlist.tickers)
         news_tickers = [t for t in tickers if t.yahoo_ticker in news_symbols]
         click.echo(
             f"\n[6/6] Fetching news for {len(news_tickers)} screener candidates "
@@ -495,7 +524,9 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
     # Archive FX for all shown candidates, including alternatives we do not buy.
     # Missing rates remain missing; offline comparisons must not invent parity.
     if cfg.fx_to_sek:
-        for currency in sorted({f.currency for f in screened_features.values()} - {"SEK"}):
+        shown_features = list(screened_features.values()) + (
+            [features[t] for t in alt_shortlist.tickers] if alt_shortlist is not None else [])
+        for currency in sorted({f.currency for f in shown_features} - {"SEK"}):
             try:
                 rate = rate_to_sek(currency, store)
             except Exception as exc:
@@ -507,6 +538,35 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                 fx_cache.pop(currency, None)
 
     system_msg, user_msg, prompt_fields = build_prompt(effective_cfg, snap, screened_features, store, run_id, macro_block=macro_block)
+
+    # Render the shadow arm's universe now, with the same sentiment and prices
+    # the real prompt just used, and keep the features of the names only it was
+    # shown: its pair is priced on a copy of the case widened by exactly those
+    # (experiments.variant_snapshot). The run's own case is not touched.
+    alternatives = None
+    if alt_shortlist is not None:
+        try:
+            if cfg.fx_to_sek:
+                alt_shortlist.drop({t for t in alt_shortlist.ranked
+                                    if features[t].currency != "SEK"
+                                    and features[t].currency not in fx_cache})
+            fetched = shortlist.attach_fscores(alt_shortlist, store)
+            alt_features = {t: features[t] for t in alt_shortlist.tickers}
+            from dataclasses import asdict
+            from fundmgr.engine.prompt import alternative_universe_block
+            alternatives = {shortlist.VARIANT: {
+                "universe": alternative_universe_block(
+                    effective_cfg, alt_features, {p.ticker for p in snap.positions},
+                    alt_shortlist.ranked, alt_shortlist.selection_note(),
+                    alt_shortlist.annotations()),
+                "tickers": alt_shortlist.tickers,
+                "features": {t: asdict(f) for t, f in alt_features.items()
+                             if t not in screened_features},
+            }}
+            click.echo(f"      Rules shortlist recorded: {len(alt_shortlist.fscores)} with an "
+                       f"F-score ({fetched} fetched this run)")
+        except Exception as exc:
+            click.echo(f"      Rules shortlist not recorded: {exc}", err=True)
 
     # ── Call LLM (with optional consensus sampling) ───────────────────────────
     n_samples = effective_cfg.llm.n_samples
@@ -548,7 +608,7 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
             prompt_snapshot=snapshot_to_dict(
                 snap, system_msg, user_msg, prompt_fields, effective_cfg,
                 features=screened_features, universe_tickers=universe_tickers,
-                fx_rates=fx_cache,
+                fx_rates=fx_cache, alternatives=alternatives,
             ),
             llm_response=raw_response,
             guardrail_log=json.dumps(guardrail_result.to_log()),
@@ -757,8 +817,10 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                            f"`fund shadow-variant {variant}` before the next run.", err=True)
                 continue
             try:
-                shadow_path = record_forward(cfg, json.loads(rec.prompt_snapshot), run_id,
-                                             tickers, candidate_path=str(vpath), incumbent=production)
+                from fundmgr.engine.experiments import variant_snapshot
+                shadow_path = record_forward(
+                    cfg, variant_snapshot(json.loads(rec.prompt_snapshot), variant), run_id,
+                    tickers, candidate_path=str(vpath), incumbent=production)
                 if shadow_path:
                     click.echo(f"  Forward comparison ({variant}) recorded: {shadow_path}")
             except Exception as exc:
@@ -4479,8 +4541,12 @@ def evaluate_guidance_cmd(roots, min_periods, output):
         raise click.ClickException(str(exc)) from exc
     for group in report["groups"]:
         variant = group["identity"].get("variant")
+        # What a positive advantage says depends on what the candidate arm changed.
+        meaning = {"rules_shortlist": "the model decided better from the formula's shortlist "
+                                      "than from the screener's list"}.get(
+            variant, "the incumbent's addition cost return")
         label = (f"variant {variant} (candidate arm = {variant}; a positive advantage means "
-                 "the incumbent's addition cost return)" if variant else "guidance candidate")
+                 f"{meaning})" if variant else "guidance candidate")
         click.echo(f"{group['identity']['fund_id']} {group['group'][:12]} [{label}]: {group['status']} "
                    f"({group['scored_selected_periods']}/{group['matured_selected_periods']} matured non-overlapping periods scored)")
     click.echo(f"Evidence report saved: {output}. Descriptive only; no promotion.")

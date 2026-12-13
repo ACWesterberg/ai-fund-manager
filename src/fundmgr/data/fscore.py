@@ -35,7 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from fundmgr.data.statements import _ROWS, _num, _ratio, fetch_frames
+from fundmgr.data.statements import _ROWS, _num, _ratio
 
 REPORT_LAG_DAYS = 90
 SHARE_TOLERANCE = 0.01
@@ -175,6 +175,26 @@ def compute(frames: dict, as_of: str | None = None) -> FScore | None:
     answered = [v for v in tests.values() if v is not None]
     return FScore(score=sum(answered), known=len(answered), tests=tests,
                   year_end=_iso(now), prior_year_end=_iso(before))
+
+
+def fetch_frames(ticker: str) -> dict:
+    """The three annual statements. `statements.fetch_frames` also pulls the
+    three quarterly ones, which nothing here reads: half the requests, and
+    Yahoo throttles by the request."""
+    try:
+        import yfinance as yf
+        t = yf.Ticker(ticker)
+    except Exception:
+        return {}
+
+    def _get(name):
+        try:
+            return getattr(t, name)
+        except Exception:
+            return None
+
+    return {"balance": _get("balance_sheet"), "income": _get("income_stmt"),
+            "cashflow": _get("cashflow")}
 
 
 def fetch(ticker: str, as_of: str | None = None) -> FScore | None:

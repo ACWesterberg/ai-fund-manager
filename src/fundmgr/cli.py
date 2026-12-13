@@ -1963,6 +1963,118 @@ def report_study(years: int, limit: int | None):
     click.echo(format_study(result))
 
 
+@cli.command("fscore")
+@click.argument("tickers", nargs=-1, required=True)
+@click.option("--as-of", default=None, metavar="YYYY-MM-DD",
+              help="Score as it stood on this date: only fiscal years reported by then.")
+def fscore_cmd(tickers: tuple[str, ...], as_of: str | None):
+    """Free: Piotroski's F-score for one or more Yahoo tickers, test by test.
+
+    Nine yes/no tests on the last two annual reports. A test the statements
+    cannot answer is shown as unknown and left out of the total.
+    """
+    from fundmgr.data.fscore import TESTS, fetch
+    if as_of:
+        try:
+            date.fromisoformat(as_of)
+        except ValueError as exc:
+            raise click.BadParameter("use YYYY-MM-DD", param_hint="--as-of") from exc
+    for ticker in tickers:
+        result = fetch(ticker.upper(), as_of)
+        if result is None:
+            click.echo(f"\n{ticker.upper()}: no two comparable fiscal years in Yahoo's statements.")
+            continue
+        click.echo(f"\n{ticker.upper()}: F-score {result.label}  "
+                   f"(year to {result.year_end} against the year to {result.prior_year_end})")
+        for key, text in TESTS.items():
+            mark = {True: "✓", False: "✗", None: "?"}[result.tests[key]]
+            click.echo(f"  {mark} {text}")
+
+
+@cli.command("rules-book")
+@click.option("--capital", default=100_000.0, show_default=True, type=click.FloatRange(10_000),
+              help="Paper money the book opens with, in SEK. Used when it is created.")
+@click.option("--size", default=10, show_default=True, type=click.IntRange(3, 30),
+              help="Names held. Used when the book is created.")
+@click.option("--min-cap-msek", default=2000.0, show_default=True, type=click.FloatRange(0.0),
+              help="Market cap floor in millions of SEK. Used when the book is created.")
+@click.option("--min-fscore", default=5, show_default=True, type=click.IntRange(0, 9),
+              help="F-score a name needs, of nine. Used when the book is created.")
+@click.option("--if-due", is_flag=True,
+              help="Do nothing unless the book is missing or its quarter is up (for cron).")
+@click.option("--force", is_flag=True, help="Rebalance now even if the quarter is not up.")
+@click.option("--dry-run", is_flag=True, help="Show the selection and the trades; book nothing.")
+@click.option("--notify", is_flag=True, help="Send the result on Telegram when something was booked.")
+def rules_book_cmd(capital: float, size: int, min_cap_msek: float, min_fscore: int,
+                   if_due: bool, force: bool, dry_run: bool, notify: bool):
+    """Free: the rules-only paper book the model is measured against.
+
+    Top names by 3/6/12-month momentum above a size floor that pass the
+    F-score, equal weight, rebalanced every quarter. The first run opens the
+    book; later runs rebalance it by the rule it was opened with. No model calls.
+    """
+    from fundmgr import paper
+    from fundmgr.engine import rules_book
+    from fundmgr.engine.momentum_study import cached_caps_msek
+    from fundmgr.engine.report_events import _fetch_history
+
+    cfg, store = _get_store()
+    universe = get_enabled_tickers(cfg.universe_path)
+    have_book = rules_book.exists()
+    if have_book:
+        _, book = paper.open_portfolio(rules_book.slug())
+        rule = rules_book.book_rule(book)
+        if not (force or dry_run or rules_book.due(book)):
+            if not if_due:
+                click.echo(f"Not due: next rebalance {rules_book.next_rebalance(book)}. "
+                           "--force rebalances now, --dry-run shows what it would do.")
+            return
+    else:
+        rule = rules_book.Rule(size=size, min_cap_msek=min_cap_msek, min_fscore=min_fscore)
+    click.echo(f"Rule: {rule.describe()}")
+
+    click.echo(f"  Checking price history for {len(universe)} names…")
+    _fetch_history(store, universe, rules_book.HISTORY_DAYS, click.echo)
+    caps = cached_caps_msek(store, universe)
+    selection = rules_book.select(store, universe, rule, caps)
+    click.echo(f"  {selection.rankable} rankable names; {selection.unsized} of them have no "
+               "market cap in the fundamentals cache and were left out.")
+    for line in selection.dropped:
+        click.echo(f"  – {line}")
+    for n, pick in enumerate(selection.picks, 1):
+        click.echo(f"  {n:>2}. {pick.ticker:<14} {pick.name[:32]:<33} {pick.reason}")
+    for problem in selection.problems():
+        click.echo(f"  ⚠ {problem}")
+
+    try:
+        if have_book:
+            log = rules_book.rebalance(selection, universe, dry_run=dry_run)
+        elif dry_run and selection.problems():
+            log = ["Dry run: the book would not open on this selection."]
+        elif dry_run:
+            log = [f"Dry run: the book would open with {capital:,.0f} SEK across these "
+                   f"{len(selection.picks)} names." if len(selection.picks) == rule.size else
+                   f"Dry run: only {len(selection.picks)} of {rule.size} names passed; "
+                   "the book would not open."]
+        else:
+            shut = rules_book.closed_venues([p.ticker for p in selection.picks], universe)
+            if shut:
+                log = [f"Not opened: the venue is shut for {', '.join(shut)}. Trying again next run."]
+            else:
+                log = rules_book.create(selection, rule, capital, cfg.benchmark)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for line in log:
+        click.echo(f"  {line}")
+    booked = not dry_run and any(line.startswith(("✓", "BUY", "SELL")) for line in log)
+    if notify and booked:
+        from fundmgr.notify.send import send_telegram
+        import html
+        send_telegram("📐 <b>Rules baseline</b> "
+                      f"{'rebalanced' if have_book else 'opened'}\n"
+                      + html.escape("\n".join(log[:25])))
+
+
 @cli.command("volume-study")
 @click.option("--ratio", default=2.5, show_default=True, type=click.FloatRange(1.0),
               help="A day counts as heavy at this multiple of its 20-day average volume.")

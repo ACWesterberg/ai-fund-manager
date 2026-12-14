@@ -394,3 +394,38 @@ def test_a_saved_run_freezes_the_shortlist_and_every_name_either_arm_saw(weekly)
     assert set(widened["evaluation_case"]["features"]) == shown | set(recorded["tickers"])
     ex.load_case(snapshot)                                               # both are valid frozen cases
     ex.load_case(widened)
+
+
+# ── Warming the F-score cache outside the run ─────────────────────────────────
+
+def test_warming_covers_twice_the_list_from_a_days_old_cache(store, monkeypatch):
+    universe = [_row(f"N{n:02d}.ST") for n in range(12)]
+    for n, row in enumerate(universe):
+        _save(store, row.yahoo_ticker, 0.004 - n * 0.0002)
+    store.upsert_position("N11.ST", 10, 100.0)
+    cfg = AppConfig(db_path=store.db_path)
+    cfg.screener.top_n = 3
+    cfg.shadow = ShadowConfig(None, "SEK", "XSTO", variants=[shortlist.VARIANT])
+
+    def features(tickers, store_, cfg_, fetched):
+        # Prices last refreshed on Monday: every name is "stale" by the weekend.
+        return {t.yahoo_ticker: _feat(t.yahoo_ticker, age=9) for t in tickers}
+
+    monkeypatch.setattr("fundmgr.data.prices.build_all_features", features)
+    monkeypatch.setattr("fundmgr.data.fundamentals.apply_to_features", lambda *a, **k: None)
+    monkeypatch.setattr("fundmgr.data.fx.rate_to_sek", lambda cur, store=None: 1.0)
+    asked = []
+    wanted, have, fetched = shortlist.warm(cfg, store, universe,
+                                           score=lambda t: asked.append(t) or _f(6))
+    assert (wanted, have, fetched) == (6, 6, 6)                 # 2 × top_n, the held name among them
+    assert asked[0] == "N11.ST" and asked[1:] == [f"N{n:02d}.ST" for n in range(5)]
+    again = shortlist.warm(cfg, store, universe, score=lambda t: pytest.fail("cached"))
+    assert again == (6, 6, 0)
+
+
+def test_the_warm_command_skips_a_fund_without_the_variant(tmp_path, monkeypatch):
+    cfg = AppConfig(db_path=tmp_path / "fund.db")
+    monkeypatch.setattr(commands, "_get_store", lambda cfg_=None: (cfg, Store(cfg.db_path)))
+    monkeypatch.setattr(shortlist, "warm", lambda *a, **k: pytest.fail("not configured"))
+    out = CliRunner().invoke(commands.cli, ["shortlist-warm"]).output
+    assert "nothing to warm" in out

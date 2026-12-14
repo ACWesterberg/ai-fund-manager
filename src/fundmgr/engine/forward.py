@@ -15,7 +15,8 @@ from pathlib import Path
 from fundmgr.data.market_hours import _EXCHANGE_TO_CALENDAR, is_trading_day
 from fundmgr.engine.experiments import (
     Case, FORWARD_CONVENTION, VARIANTS, Outcomes, candidate_prompt, compare_guidance,
-    digest, load_case, project_allocation, score_comparison, validate_candidate, write_report,
+    digest, load_case, project_allocation, same_case, score_comparison, validate_candidate,
+    write_report,
 )
 
 
@@ -218,9 +219,12 @@ def derive_forward(registration: dict, pair: dict, bundle: dict) -> tuple[dict, 
     _check_hash(pair, "comparison_hash")
     original = load_case(registration["snapshot"])
     if (pair.get("registration_hash") != registration["registration_hash"]
-            or pair["case_hash"] != digest(original.model_dump(mode="json"))
+            # The pair's own hash vouches for the case it stored; whether that
+            # case is the registered one is asked of the cases, not of two JSON
+            # dumps made under different versions of the schema (same_case).
+            or pair["case_hash"] != digest(pair["case"])
             or pair["candidate_hash"] != digest(registration["candidate"])
-            or pair["case"] != original.model_dump(mode="json")
+            or not same_case(pair["case"], original)
             or pair["candidate"] != registration["candidate"]):
         raise ValueError("Registration and comparison lineage disagree")
     registered = datetime.fromisoformat(registration["registered_at"])

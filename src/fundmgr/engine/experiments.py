@@ -273,6 +273,40 @@ def candidate_prompt(case: Case, snapshot: dict, candidate: dict) -> tuple[str, 
     raise ValueError(f"Unknown candidate variant: {variant}")
 
 
+def same_case(stored: dict, case: Case) -> bool:
+    """Whether a case archived as JSON is `case`, read under today's schema.
+
+    Archived cases were compared as raw JSON and by a hash of it. Both change
+    the moment a field with a default is added to anything a case holds: in
+    November `TickerFeatures` gained `market_cap_currency`, `market_cap_m` and
+    `stale_after_days`, a fresh dump of an old case then had three keys the
+    archive lacked, and the only two pairs ever recorded (12 Oct) were refused
+    as "lineage disagree" from then on, unscored. Read through the model, a
+    missing defaulted field is the default on both sides. A field that was
+    removed, renamed or changed still fails: the case forbids extras.
+    """
+    try:
+        return Case.model_validate(stored) == case
+    except ValueError:
+        return False
+
+
+def same_ignoring_case_hash(stored: dict, fresh: dict) -> bool:
+    """Equal apart from `case_hash`, which is only comparable within one schema."""
+    return ({k: v for k, v in stored.items() if k != "case_hash"}
+            == {k: v for k, v in fresh.items() if k != "case_hash"})
+
+
+def same_comparison(stored: dict, fresh: dict) -> bool:
+    """Whether an archived comparison is `fresh`, with its case read as a case."""
+    skip = {"case", "case_hash", "comparison_hash"}
+    if {k: v for k, v in stored.items() if k not in skip} != {
+            k: v for k, v in fresh.items() if k not in skip}:
+        return False
+    return (stored.get("case_hash") == digest(stored.get("case"))
+            and same_case(stored["case"], Case.model_validate(fresh["case"])))
+
+
 def variant_snapshot(snapshot: dict, variant: str) -> dict:
     """The snapshot a variant's pair is registered and scored on.
 

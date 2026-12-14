@@ -224,7 +224,7 @@ def _fake_llm(monkeypatch, plans):
         return schema(summary="Two names, concentrated in tech.", plans=plans), "{}"
     monkeypatch.setattr(client, "call_llm", fake_call)
     monkeypatch.setattr(account_plan, "_plan_config", lambda: AppConfig())
-    monkeypatch.setattr(paper, "_recent_headlines", lambda t, max_items=8: [])
+    monkeypatch.setattr(account_plan, "_news_block", lambda t: [])
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
 
@@ -235,6 +235,27 @@ def _plan(ticker, **kw):
                 max_drawdown_pct=25, horizon_months=12)
     base.update(kw)
     return account_plan.PositionPlan(**base)
+
+
+def test_plan_context_carries_todays_date_and_dated_news(paper_dir, mock_market, monkeypatch):
+    """The SLS failure: the trial had read out, and the plan still waited for it."""
+    import fundmgr.evidence as evidence
+    slug = _account()
+    monkeypatch.setattr(evidence, "news_items", lambda t, max_items=8: [
+        {"headline": "Old item", "publisher": "", "published": "2026-11-01T08:00:00Z",
+         "summary": ""},
+        {"headline": "Stock in focus", "publisher": "Wire",
+         "published": "2026-11-18T00:18:33Z",
+         "summary": "Phase 3 trial met the primary overall survival endpoint."},
+    ] if t == "AAPL" else [])
+    meta, store = paper.open_portfolio(slug)
+    ctx = account_plan.build_context(meta, store, ["AAPL", "VOLV-B.ST"])
+    assert ctx.startswith("Today's date: 20")
+    new, old = ctx.index("2026-11-18: Stock in focus (Wire)"), ctx.index("2026-11-01: Old item")
+    assert new < old
+    assert "met the primary overall survival endpoint" in ctx
+    assert "none found" in ctx.split("### VOLV-B.ST")[1]
+    assert "already happened" in account_plan._SYSTEM
 
 
 def test_write_plans_installs_and_records(paper_dir, mock_market, sent, monkeypatch):

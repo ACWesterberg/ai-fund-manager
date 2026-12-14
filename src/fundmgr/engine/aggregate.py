@@ -12,7 +12,8 @@ from pathlib import Path
 from statistics import mean, median
 
 from fundmgr.engine.experiments import (
-    FORWARD_CONVENTION, digest, load_case, score_comparison, validate_candidate,
+    FORWARD_CONVENTION, digest, load_case, same_case, same_comparison, same_ignoring_case_hash,
+    score_comparison, validate_candidate,
 )
 from fundmgr.engine.forward import _check_hash, derive_forward, execution_date
 
@@ -60,9 +61,9 @@ def audit_case(directory: Path) -> dict:
         pair = _read(directory / "comparison.json")
         _check_hash(pair, "comparison_hash")
         if (pair.get("registration_hash") != registration["registration_hash"]
-                or pair["case_hash"] != digest(case.model_dump(mode="json"))
+                or pair["case_hash"] != digest(pair["case"])
                 or pair["candidate_hash"] != identity["candidate_hash"]
-                or pair["case"] != case.model_dump(mode="json")
+                or not same_case(pair["case"], case)
                 or pair["candidate"] != registration["candidate"]
                 or pair.get("mode") != "registered_forward"):
             raise ValueError("Comparison lineage mismatch")
@@ -92,16 +93,29 @@ def audit_case(directory: Path) -> dict:
             raise ValueError("Score's archived history is missing or modified")
         attempt, bundle = match
         derived, outcomes = derive_forward(registration, pair, bundle)
-        if _read(attempt / "valuation_case.json") != derived:
+        # Archived at collection, possibly under an older schema: compared as
+        # cases and with `case_hash` set aside (experiments.same_case), then the
+        # archive's own hashes are checked against each other.
+        valuation = _read(attempt / "valuation_case.json")
+        archived = _read(attempt / "outcomes.json")
+        if not same_comparison(valuation, derived):
             raise ValueError("Archived valuation case differs from reconstructed allocations")
-        if _read(attempt / "outcomes.json") != outcomes.model_dump(mode="json"):
+        if not same_ignoring_case_hash(archived, outcomes.model_dump(mode="json")):
             raise ValueError("Archived outcomes differ from reconstructed history")
+        _check_hash(valuation, "comparison_hash")
+        if (not (archived.get("case_hash") == valuation.get("case_hash") == result.get("case_hash"))
+                or result.get("outcomes_hash") != digest(archived)
+                or result.get("comparison_hash") != valuation["comparison_hash"]):
+            raise ValueError("Archived score, outcomes and valuation case name different cases")
         score = score_comparison(derived, outcomes)
         expected = dict(score, original_comparison_hash=pair["comparison_hash"],
                         registration_hash=registration["registration_hash"], history_hash=digest(bundle),
                         execution_convention=registration["execution_convention"],
                         recorded_decision_time=case.decision_time.isoformat())
-        if any(result.get(key) != value for key, value in expected.items()):
+        # These three are hashes of documents that embed the case; they were
+        # checked against the archive itself just above.
+        if any(result.get(key) != value for key, value in expected.items()
+               if key not in ("case_hash", "outcomes_hash", "comparison_hash")):
             raise ValueError("Stored score differs from recomputed evidence")
         record.update(status="scored", score=score, history_hash=digest(bundle))
     except Exception as exc:

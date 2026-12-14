@@ -136,6 +136,8 @@
 # Rules-only paper book: the formula the model is measured against. Acts only when
 # the book is missing or its quarter is up. No model calls.
 # 15 10 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund rules-book --if-due --notify >> data/logs/rules_book.log 2>&1
+# F-scores for the rules_shortlist shadow arm, fetched outside the Monday run.
+# 40 18 * * 0,3 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund shortlist-warm >> data/logs/shortlist_warm.log 2>&1
 
 
 # ═══ LIVE SLEEVE REVIEWS — re-decide each sleeve against what it holds ═══════

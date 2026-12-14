@@ -96,15 +96,20 @@ def _momentum(store, ticker: str, rate: float | None = None,
 
 
 def build(features: dict[str, TickerFeatures], store, universe: list[UniverseTicker],
-          always: set[str], top_n: int, fx: Callable[[str], float | None]) -> Shortlist:
-    """Rank `features` by the rule and keep `top_n` names in all."""
+          always: set[str], top_n: int, fx: Callable[[str], float | None],
+          include_stale: bool = False) -> Shortlist:
+    """Rank `features` by the rule and keep `top_n` names in all.
+
+    `include_stale` is for warming the F-score cache between runs, when the
+    whole price cache is days old and would otherwise rank nobody.
+    """
     rows = {t.yahoo_ticker: t for t in universe}
     kept_always = sorted(t for t in always if t in features)
     taken = {company_key(rows[t]) for t in kept_always if t in rows}
     scored = []
     for ticker, feat in features.items():
         row = rows.get(ticker)
-        if (ticker in always or row is None or feat.is_stale
+        if (ticker in always or row is None or (feat.is_stale and not include_stale)
                 or (feat.market_cap_msek or 0) < MIN_CAP_MSEK
                 or not _EXCHANGE_TO_CALENDAR.get((row.exchange or "").upper())):
             continue
@@ -170,3 +175,40 @@ def attach_fscores(shortlist: Shortlist, store,
     if fetched:
         store.set_meta(FSCORE_CACHE_KEY, json.dumps(cache))
     return fetched
+
+
+WARM_BREADTH = 2          # warm this many times the list's size, for names that join by Monday
+WARM_BUDGET_SECONDS = 900.0
+
+
+def warm(cfg, store, universe: list[UniverseTicker],
+         score: Callable[[str], fscore.FScore | None] = fscore.fetch) -> tuple[int, int, int]:
+    """Fetch the F-scores next week's shortlist will need, outside the run.
+
+    The first live run (14 Dec) showed all 75 candidates as "F-score n/a":
+    Yahoo throttles a host that has just downloaded 1,605 price histories, and
+    the statements were asked for minutes later. The same fetch worked an hour
+    on. So the cache is filled at a quiet time, from the prices and market caps
+    already cached, and the run reads it. Twice the list's size is covered
+    because the ranking moves between now and Monday.
+
+    Returns (names wanted, already cached or fetched, fetched now).
+    """
+    from fundmgr.data.fundamentals import apply_to_features
+    from fundmgr.data.fx import rate_to_sek
+    from fundmgr.data.prices import build_all_features
+
+    features = build_all_features(universe, store, cfg, {t.yahoo_ticker: True for t in universe})
+    apply_to_features(features, store)
+    rates: dict[str, float | None] = {}
+
+    def fx(currency: str) -> float | None:
+        if currency not in rates:
+            rates[currency] = rate_to_sek(currency, store)
+        return rates[currency]
+
+    always = {p.ticker for p in store.get_positions()} | set(cfg.screener.pinned_tickers)
+    wanted = build(features, store, universe, always, cfg.screener.top_n * WARM_BREADTH, fx,
+                   include_stale=True)
+    fetched = attach_fscores(wanted, store, score=score, budget_seconds=WARM_BUDGET_SECONDS)
+    return len(wanted.tickers), len(wanted.fscores), fetched

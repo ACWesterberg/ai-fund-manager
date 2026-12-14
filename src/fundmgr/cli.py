@@ -2079,6 +2079,24 @@ def fscore_cmd(tickers: tuple[str, ...], as_of: str | None):
             click.echo(f"  {mark} {text}")
 
 
+@cli.command("shortlist-warm")
+def shortlist_warm_cmd():
+    """Free: fetch the F-scores the rules_shortlist shadow arm will show next run.
+
+    Reads the cached prices and market caps, works out which names the
+    shortlist is likely to hold, and fills the month-long F-score cache for
+    them at a quiet time. Does nothing for a fund without the variant.
+    """
+    from fundmgr.engine import shortlist
+    cfg, store = _get_store()
+    if shortlist.VARIANT not in cfg.shadow.variants:
+        click.echo(f"{shortlist.VARIANT} is not in this fund's shadow.variants; nothing to warm.")
+        return
+    wanted, have, fetched = shortlist.warm(cfg, store, get_enabled_tickers(cfg.universe_path))
+    click.echo(f"{datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}  F-scores: {have} of {wanted} "
+               f"names covered, {fetched} fetched now.")
+
+
 @cli.command("rules-book")
 @click.option("--capital", default=100_000.0, show_default=True, type=click.FloatRange(10_000),
               help="Paper money the book opens with, in SEK. Used when it is created.")

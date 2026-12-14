@@ -38,6 +38,10 @@ $BEGIN
 # against. Checked every weekday morning once the Nordic venues are open; it only
 # acts when the book is missing or its quarter is up. No model calls.
 15 10 * * 1-5 cd $REPO_DIR && .venv/bin/fund rules-book --if-due --notify >> data/logs/rules_book.log 2>&1
+# F-scores for the rules_shortlist shadow arm, fetched at a quiet time: inside
+# the Monday run Yahoo has just served 1,605 price histories and refuses the
+# statements. Cached a month, so later runs fetch only names new to the list.
+40 18 * * 0,3 cd $REPO_DIR && .venv/bin/fund shortlist-warm >> data/logs/shortlist_warm.log 2>&1
 $END
 CRON
 }
@@ -52,7 +56,7 @@ rest="$(printf '%s\n' "$current" | awk -v b="$BEGIN" -v e="$END" '
     !skip')"
 # A job already added by hand outside the block would run twice — say so, and
 # leave it to the operator rather than guess which copy to keep.
-if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan)|earnings-watch|report-check|montrose-import --auto|rules-book)'; then
+if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan)|earnings-watch|report-check|montrose-import --auto|rules-book|shortlist-warm)'; then
     echo "managed_cron: managed jobs already in the crontab outside the managed block — not adding them again"
     exit 0
 fi

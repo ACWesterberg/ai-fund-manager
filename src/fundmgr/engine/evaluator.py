@@ -21,8 +21,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def fx_symbol(currency: str) -> str:
+    return f"{currency.upper()}SEK=X"
+
+
+def _fx_on(store: Store, currency: str, day: str) -> float | None:
+    close = store.close_on_or_before(fx_symbol(currency), day, max_delta_days=7)
+    return close[1] if close else None
+
+
 def evaluate_pending_outcomes(store: Store, lookback_days: int = 28,
-                              today: str | None = None) -> list[DecisionOutcome]:
+                              today: str | None = None, *,
+                              currency_of: dict[str, str] | None = None,
+                              ) -> list[DecisionOutcome]:
     """
     For each pending outcome older than lookback_days, compute return vs
     benchmark over a *fixed* horizon and persist. Returns the evaluated outcomes.
@@ -39,6 +50,13 @@ def evaluate_pending_outcomes(store: Store, lookback_days: int = 28,
     next run. The benchmark must also be cached through the evaluation date —
     its cache refreshes only every three days, and a series ending the session
     before put a whole day of market move into "alpha".
+
+    `currency_of` ({ticker: quote currency}) is given for a fund that books in
+    SEK against a SEK benchmark: a foreign name's return is then its SEK return,
+    from the cached `XXXSEK=X` closes at both ends. Scored in its own currency, a
+    NOK or EUR pick was compared with the OMXSPI net of a currency move as large
+    as the excess return being measured. A name with either rate missing stays
+    pending rather than be scored in the wrong currency.
     """
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     pending = store.get_pending_outcomes(older_than_days=lookback_days)
@@ -59,7 +77,15 @@ def evaluate_pending_outcomes(store: Store, lookback_days: int = 28,
         if entry is None or entry[0] >= eval_date:
             continue  # no decision-day close cached yet
 
-        position_return = (eval_price / entry[1] - 1) * 100
+        growth = eval_price / entry[1]
+        currency = (currency_of or {}).get(outcome.ticker, "SEK").upper()
+        if currency_of is not None and currency != "SEK":
+            fx_start = _fx_on(store, currency, entry[0])
+            fx_end = _fx_on(store, currency, eval_date)
+            if not fx_start or not fx_end:
+                continue
+            growth *= fx_end / fx_start
+        position_return = (growth - 1) * 100
 
         # Benchmark over the same window as the position: entry close -> eval close.
         bench_return = get_benchmark_return_pct(
@@ -578,9 +604,9 @@ def _band_qualifies(data: dict, min_sample: int) -> bool:
             and data.get("weeks", data.get("n", 0)) >= CALIBRATION_MIN_WEEKS)
 
 _BUCKET_LABELS = {
-    "high":   "high (>=0.7)",
-    "medium": "medium (0.4-0.7)",
-    "low":    "low (<0.4)",
+    "high":   "high (>=0.75)",
+    "medium": "medium (0.55-0.75)",
+    "low":    "starter (<0.55)",
 }
 
 

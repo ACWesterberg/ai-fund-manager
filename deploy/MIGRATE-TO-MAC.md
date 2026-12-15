@@ -190,6 +190,9 @@ or ask for a launchd job for it.
 - **The watchdog** alerts once if the Mac does not answer for two checks in a row between
   08:45 and 22:15 (inside the window, covering every market-hours job), and again when it recovers. It does not yet run `check-stops`
   itself.
+- **IBKR live prices become possible**: IB Gateway runs on the Mac, so the planned
+  IBKR price source can be added after the move. See
+  [docs/ROADMAP.md](../docs/ROADMAP.md#ibkr-live-prices--deferred-until-the-mac-studio-move).
 
 ## Rolling back
 

@@ -19,6 +19,46 @@ class LLMError(Exception):
     pass
 
 
+def _clip_text(text: str, limit: int) -> str:
+    """Shorten to `limit` characters at a word boundary, ending in an ellipsis."""
+    cut = text[: limit - 1]
+    space = cut.rfind(" ")
+    if space > limit // 2:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:") + "…"
+
+
+def _validate_reply(schema: type, text: str):
+    """Validate a model's JSON reply, shortening text that only ran past its limit.
+
+    A reply whose one fault is a free-text field over `max_length` used to cost
+    the whole sample: on 2026-12-17 four of five samples of an account review
+    wrote 500+ character theses and the review had no majority. Length is the
+    one fault that can be repaired without guessing what the model meant, so
+    those fields are clipped and named in the log. Any other fault still raises.
+    """
+    try:
+        return schema.model_validate_json(text)
+    except ValidationError as exc:
+        errors = exc.errors()
+        if not errors or any(e["type"] != "string_too_long" for e in errors):
+            raise
+        try:
+            data = json.loads(text)
+            for err in errors:
+                *path, last = err["loc"]
+                parent = data
+                for key in path:
+                    parent = parent[key]
+                parent[last] = _clip_text(parent[last], err["ctx"]["max_length"])
+        except (KeyError, IndexError, TypeError):
+            raise exc from None
+        fields = ", ".join(".".join(str(k) for k in e["loc"]) for e in errors)
+        logger.warning("Reply text over its length limit was shortened: %s", fields)
+        print(f"  ⚠ shortened text over its length limit: {fields}")
+        return schema.model_validate(data)
+
+
 def _schema_hint(schema: type = DecisionRun) -> str:
     """Schema instruction appended to the system message for BOTH providers.
 
@@ -142,7 +182,7 @@ def _call_openai(system: str, user: str, cfg: AppConfig, schema: type = Decision
     if choice.message.parsed is None:
         # Structured outputs failed — fall back to JSON parse
         try:
-            parsed = schema.model_validate_json(raw_text)
+            parsed = _validate_reply(schema, raw_text)
         except (ValidationError, json.JSONDecodeError) as e:
             raise LLMError(f"Failed to parse LLM response: {e}\n\nRaw response:\n{raw_text}") from e
     else:
@@ -271,7 +311,7 @@ def _call_anthropic(system: str, user: str, cfg: AppConfig, schema: type = Decis
             clean = clean[: clean.rfind("```")]
 
     try:
-        parsed = schema.model_validate_json(clean)
+        parsed = _validate_reply(schema, clean)
     except (ValidationError, json.JSONDecodeError) as e:
         raise LLMError(f"Failed to parse Anthropic response: {e}\n\nRaw response:\n{raw_text}") from e
 

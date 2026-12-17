@@ -160,3 +160,48 @@ def test_a_sample_another_model_answered_is_named(captured_anthropic, capsys):
     decision, _ = client_mod._call_anthropic("sys", "user", _cfg("claude-opus-5-5", "high"))
     assert decision.actions[0].ticker == "AAA.ST"
     assert "claude-opus-4-8 answered" in capsys.readouterr().out
+
+
+def _decision_json(thesis: str, **extra) -> str:
+    import json
+    action = {"ticker": "volv-b.st", "side": "buy", "target_weight_pct": 5,
+              "sek_estimate": 2500, "confidence": 0.6, "thesis": thesis, **extra}
+    return json.dumps({"run_id": "r1", "market_summary": "calm", "actions": [action],
+                       "cash_target_pct": 10})
+
+
+def test_overlong_thesis_is_shortened_not_fatal(capsys):
+    from fundmgr.engine.schema import DecisionRun
+
+    long = "I am overriding the logged target because " + "the margin story changed " * 30
+    parsed = client_mod._validate_reply(DecisionRun, _decision_json(long))
+
+    thesis = parsed.actions[0].thesis
+    assert len(thesis) <= 500 and thesis.endswith("…")
+    assert thesis.startswith("I am overriding the logged target")
+    assert not thesis[:-1].endswith(" ")
+    assert "actions.0.thesis" in capsys.readouterr().out
+
+
+def test_reply_within_limits_is_untouched(capsys):
+    from fundmgr.engine.schema import DecisionRun
+
+    parsed = client_mod._validate_reply(DecisionRun, _decision_json("Short and clear."))
+    assert parsed.actions[0].thesis == "Short and clear."
+    assert capsys.readouterr().out == ""
+
+
+def test_overlong_text_with_another_fault_still_fails():
+    from pydantic import ValidationError
+    from fundmgr.engine.schema import DecisionRun
+
+    with pytest.raises(ValidationError):
+        client_mod._validate_reply(DecisionRun, _decision_json("x" * 600, confidence=1.4))
+
+
+def test_overlong_optional_criterion_is_shortened():
+    from fundmgr.engine.schema import DecisionRun
+
+    parsed = client_mod._validate_reply(
+        DecisionRun, _decision_json("ok", kill_criterion="gross margin below 45% " * 30))
+    assert len(parsed.actions[0].kill_criterion) <= 400

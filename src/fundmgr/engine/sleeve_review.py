@@ -580,7 +580,8 @@ def _sleeve_block(meta: dict, store: Store, snap: PortfolioSnapshot) -> str:
             "standing work, computed the same way the dashboard computes them — not "
             "instructions you must follow. Use them as evidence. Where you disagree "
             "with a target price, a gate, or an ADD/HOLD signal, say so explicitly in "
-            "the thesis and give your reason; an unexplained departure from a level "
+            "the thesis and give your reason in one sentence (the whole thesis must "
+            "stay within its 500 characters); an unexplained departure from a level "
             "the operator set is worse than no recommendation.",
             "",
         ]

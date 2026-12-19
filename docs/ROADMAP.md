@@ -56,6 +56,54 @@ once the active lesson count well exceeds 8 *and* the learnings fingerprint show
 the channel helps at all.
 
 
+## IBKR live prices — deferred until the Mac Studio move
+
+**Picked up when** the fund runs on the Mac Studio, where IB Gateway already runs
+(installed for the `active-trader` simulation). Planned 2026-12-15; nothing built.
+Gateway answers only on the Mac's localhost, so from the Pi it would need a tunnel;
+the owner chose to wait for the move instead.
+
+**What it gains.** Real-time Stockholm, Copenhagen and Helsinki quotes in place of
+Yahoo's delayed ones, and no Yahoo throttling on the paths that need a price *now*
+(the Pi was throttled mid-run on 2026-12-14). `check-stops` gains most.
+
+**Where it goes.** Nearly every current price already goes through one function,
+`financedata.get_live_price(s)` (via `data/quotes.py`): account sync, the rules book,
+auto-fill, reviews. So:
+1. In FinanceData `live.py`, add an optional IBKR source ahead of Yahoo, off unless
+   configured (e.g. `FINANCEDATA_IBKR=127.0.0.1:4002:40`), with Yahoo as the fallback
+   for any name IBKR does not answer. Record the source with the cached price.
+2. Point `check-stops` (it calls `yf.Ticker(...).history(period="2d")` directly in
+   `cli.py`) at `quotes.live_prices`, keeping its "is today's bar present" check via
+   the price time.
+3. Take **snapshot** quotes (`reqMktData(snapshot=True)` / `reqTickers`), not streams.
+   A price every 15–30 min needs no standing subscription, so the fund holds none of
+   the ~100 streaming lines `active-trader` uses.
+4. Its own client id (`active-trader` uses 17 and 18; take 40), and connect read-only:
+   the fund never places orders.
+
+**Symbol mapping** (Yahoo → IB, `ib_async` `Stock`): `.ST` → `SFB`/SEK with dots for
+share classes (`VOLV-B.ST` → `VOLV.B`), `.CO` → `CPH`/DKK, `.HE` → `HEX`/EUR. Copy the
+~40 lines of connection and mapping code from `active-trader/src/trader/ibkr.py`
+rather than depending on it: that module knows only Stockholm and US and is tied to
+paper trading. Some Stockholm names (SDBs, `-R` lines) do not resolve there and fall back.
+
+**Stays on Yahoo.** Daily history (IBKR allows ~60 history requests per 10 minutes;
+the Nordic universe is 1,605 names), fundamentals, statements and F-scores, news,
+earnings dates, FX, benchmark, ticker search; Oslo (`.OL`, not in the Nordic Equity
+subscription, which covers Nasdaq Nordic); mutual funds in synced Montrose accounts;
+the paused global sims.
+
+**Constraints.**
+- Data comes from the owner's live ISK account subscriptions (Nordic Equity L1, US
+  Networks A/B/C) shared to the paper user. The feed pauses while the owner is logged
+  in to the live account elsewhere, and while Gateway restarts or waits for a login:
+  the Yahoo fallback must stay silent and automatic, never an error.
+- Confirm the paper user actually sees market data before building (not yet on
+  2026-12-15: error 354 "not subscribed").
+- Tests must not open a Gateway connection.
+
+
 ## Decision-quality backlog (gap analysis, 2026-11)
 
 Done 2026-11: sells scored from their own side in lessons and the thesis

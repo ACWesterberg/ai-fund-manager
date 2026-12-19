@@ -1304,6 +1304,12 @@ def mark():
         sys.exit(1)
 
 
+def _clock() -> datetime:
+    """Now, in UTC. One place, so a test can set the day a check runs on."""
+    from datetime import timezone
+    return datetime.now(timezone.utc)
+
+
 # A stop review that answered HOLD changes nothing, so the same breach was
 # reviewed again every trading day — five heavy calls, a new review row and a
 # new scored outcome each time — until the price recovered. A HOLD (or ADD)
@@ -1350,7 +1356,8 @@ def check_stops(quiet: bool):
         return
 
     # Markets are closed on weekends — nothing to check
-    if datetime.utcnow().weekday() >= 5:
+    now = _clock()
+    if now.weekday() >= 5:
         if not quiet:
             click.echo("Weekend — markets closed, skipping stop-loss check.")
         return
@@ -1374,9 +1381,11 @@ def check_stops(quiet: bool):
 
     # Native→SEK for comparing live prices against the SEK cost basis.
     from fundmgr.data.fx import rate_to_sek
-    cur_by_ticker = {t.yahoo_ticker: t.currency
-                     for t in holding_rows(cfg.universe_path, {p.ticker for p in positions})}
+    rows = holding_rows(cfg.universe_path, {p.ticker for p in positions})
+    cur_by_ticker = {t.yahoo_ticker: t.currency for t in rows}
+    exchange_by_ticker = {t.yahoo_ticker: t.exchange for t in rows}
     fx_cache: dict[str, float] = {}
+    from fundmgr.data.market_hours import stale_quote_reason
 
     def _to_sek(price: float, ticker: str) -> float | None:
         """None without a rate: a EUR close read as SEK is a −90% stop hit."""
@@ -1399,8 +1408,8 @@ def check_stops(quiet: bool):
     warnings: list[tuple] = []
     live_by_ticker: dict[str, float] = {}
 
-    today = datetime.utcnow().strftime("%Y-%m-%d")
-    today_date = datetime.utcnow().date()
+    today = now.strftime("%Y-%m-%d")
+    today_date = now.date()
 
     for p in positions:
         try:
@@ -1449,11 +1458,22 @@ def check_stops(quiet: bool):
             parts.append(f"+{tp_pct:.0f}%")
         levels_str = " / ".join(parts) if parts else "n/a"
 
+        # The weekend check above knows nothing of holidays: on 24 December the
+        # last bar is the 23rd's close, and a close past a level read as today's
+        # price starts a review (and a target review can move the stored
+        # target) on a day nothing trades. Such a price is shown, and triggers
+        # nothing; the level stays breached, so the first fresh price of the
+        # next session finds it.
+        stale = stale_quote_reason(p.ticker, exchange_by_ticker.get(p.ticker, ""),
+                                   closes.index[-1], now)
+
         # These lists drive auto-sell and the stop review as well as the alert,
         # so every breach is recorded on every cycle. Rate-limiting happens at
         # the Telegram step alone — suppressing detection here would mean a
         # stop-loss whose auto-sell failed never got retried.
-        if stop_pct and chg <= -stop_pct:
+        if stale:
+            status = f"⏸ last close ({stale})"
+        elif stop_pct and chg <= -stop_pct:
             status = "🚨 STOP HIT"
             stops_hit.append((p.ticker, chg, stop_pct, live_price))
         elif tp_pct and chg >= tp_pct:

@@ -177,3 +177,37 @@ def minutes_open(mic: str, when: datetime | None = None) -> float | None:
         return max((ts - opened).total_seconds() / 60, 0.0)
     except Exception:
         return None
+
+
+def stale_quote_reason(ticker: str, exchange: str, bar_time, when: datetime | None = None) -> str | None:
+    """Why a holding's last price bar is not a price to act on now, or None when it is.
+
+    A stop check on a weekday holiday reads the previous session's close and,
+    seeing it past a level, treats it as a breach found today: Stockholm is
+    shut on 24, 25 and 31 December and the check runs every weekday. A price
+    is live only when its own market is open now and the bar is from today.
+    Judged per holding, so a US name is still checked on a Swedish holiday.
+
+    An unknown market is judged on the bar's date alone; anything that cannot
+    be read returns None, so the check behaves as it did before.
+    """
+    try:
+        import pandas as pd
+        now = pd.Timestamp(when or datetime.now(timezone.utc))
+        if now.tzinfo is None:
+            now = now.tz_localize("UTC")
+        mic = calendar_for(ticker, exchange)
+        if mic:
+            try:
+                is_open = bool(_calendar(mic).is_open_on_minute(now))
+            except Exception:
+                is_open = True
+            if not is_open:
+                return f"{mic} is closed"
+        bar = pd.Timestamp(bar_time)
+        today = now.tz_convert(bar.tzinfo).date() if bar.tzinfo is not None else now.date()
+        if bar.date() != today:
+            return f"no trade yet today, last close {bar.date().isoformat()}"
+        return None
+    except Exception:
+        return None

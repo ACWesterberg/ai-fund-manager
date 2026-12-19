@@ -508,6 +508,7 @@ def _start_plan_job(slug: str, tickers: list[str] | None = None,
 
 def _account_ctx(store, slug: str) -> dict:
     from fundmgr import accounts
+    from fundmgr.engine import account_tickets
     notes = json.loads(store.get_meta("paper_position_notes") or "{}")
     held = [p.ticker for p in store.get_positions()]
     kill = watchplan.get_kill_text(store)
@@ -517,7 +518,8 @@ def _account_ctx(store, slug: str) -> dict:
         "last_sync": (store.get_meta(accounts.LAST_SYNC_KEY) or "")[:16].replace("T", " "),
         "montrose": store.get_meta(accounts.MONTROSE_KEY) or "",
         "unplanned": [t for t in held if not kill.get(t)],
-        "stances": {t: {**notes[t], "trade_text": accounts.trade_line(notes[t].get("stance_trade"))}
+        "stances": {t: {**notes[t], "trade_text": accounts.trade_line(notes[t].get("stance_trade")),
+                        "ticket_text": account_tickets.status_text(notes[t].get("stance_trade"))}
                     for t in held if (notes.get(t) or {}).get("stance")},
         "plan_running": running,
     }
@@ -1364,6 +1366,25 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
             return RedirectResponse(
                 url=f"{prefix}/{slug}?" + urlencode({"msg": msg, "ok": int(started)}),
                 status_code=303)
+
+        @router.post("/{slug}/trade/{trade_id}/{action}")
+        def suggested_trade(slug: str, trade_id: str, action: str):
+            """Skip a suggested trade, bring it back, or make its ticket now."""
+            from urllib.parse import urlencode
+            from fundmgr.engine import account_tickets
+            run = {"skip": account_tickets.dismiss, "undo": account_tickets.restore,
+                   "make": account_tickets.make}.get(action)
+            if run is None:
+                return _not_found()
+            try:
+                meta, *_ = account_tickets.find(trade_id)
+                if meta["slug"] != slug:
+                    raise LookupError("That suggestion belongs to another account.")
+                msg, ok = run(trade_id), 1
+            except (LookupError, RuntimeError) as e:
+                msg, ok = str(e), 0
+            return RedirectResponse(
+                url=f"{prefix}/{slug}?" + urlencode({"msg": msg, "ok": ok}), status_code=303)
 
     # ── Per-book dashboard ──────────────────────────────────────────────────
 

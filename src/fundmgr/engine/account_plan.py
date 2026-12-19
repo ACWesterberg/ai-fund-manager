@@ -23,7 +23,10 @@ knowing the rest of the book. Each name comes back with:
     to, turned here into whole shares and SEK at marked prices. "Trim" with no
     amount left the arithmetic to the investor. On an account linked to
     Montrose each sized trade also gets a ticket — a pre-filled order screen
-    the investor approves or ignores, never an order.
+    the investor approves or ignores, never an order. A trade whose market
+    is shut when the plan is written gets its ticket after the next open,
+    once the price and the news have been looked at again
+    (`engine/account_tickets.py`), and can be skipped before then.
 
 Writes only into empty fields unless `overwrite` is set: a criterion you have
 since rewritten by hand is yours, and regenerating must not quietly replace it.
@@ -489,7 +492,8 @@ def write_plans(slug: str, tickers: list[str] | None = None, *, overwrite: bool 
             if unpriced else
             size_stance(plan.stance, plan.suggested_weight_pct,
                         shares=shares_held[plan.ticker], price_sek=sek.get(plan.ticker), nav=nav))
-    _add_tickets(store, trades)
+    from fundmgr.engine import account_tickets
+    account_tickets.queue(store, trades, native)
     if trades:
         notes = json.loads(store.get_meta("paper_position_notes") or "{}")
         for t, trade in trades.items():
@@ -526,11 +530,15 @@ def funding_note(trades: dict[str, dict], cash: float) -> str:
 
 
 def ticket_buttons(plans: list[dict]) -> list[list[tuple[str, str]]]:
-    """One URL button per ticket, sells first."""
+    """One button per sized trade, sells first: its ticket where one is made,
+    a skip where the ticket waits for the open."""
     rows = [(p["trade"]["side"], p["ticker"], p["trade"]) for p in plans
-            if (p.get("trade") or {}).get("ticket_url")]
+            if (p.get("trade") or {}).get("ticket_url")
+            or (p.get("trade") or {}).get("status") == "waiting"]
     rows.sort(key=lambda r: 0 if r[0] == "sell" else 1)
     return [[(f"{side.upper()} {tr['shares']} {ticker}", tr["ticket_url"])]
+            if tr.get("ticket_url") else
+            [(f"✗ Skip {side.upper()} {tr['shares']} {ticker}", f"at:skip:{tr['id']}")]
             for side, ticker, tr in rows]
 
 
@@ -549,9 +557,14 @@ def format_plans_message(name: str, summary: str, plans: list[dict],
         lines.append(f"\n💰 {_esc(funding)}")
     if missing:
         lines.append(f"\n⚠ No plan came back for: {', '.join(_esc(t) for t in missing)}")
-    if ticket_buttons(plans):
+    trades = [p["trade"] for p in plans if p.get("trade")]
+    if any(t.get("ticket_url") for t in trades):
         lines.append("\n🎫 Each button opens a filled-in order in Montrose. Set the limit and "
                      "approve it there, or leave it — nothing is placed until you do.")
+    if any(t.get("status") == "waiting" for t in trades):
+        lines.append("\n🎫 No order tickets yet — the market is shut. Each one is made shortly "
+                     "after its market next opens, once the price and the news since this plan "
+                     "have been checked. Tap ✗ to skip one you do not want.")
     lines.append("\nAdvice only — nothing is traded. Edit any line on the dashboard.")
     return "\n".join(lines)
 
@@ -559,7 +572,8 @@ def format_plans_message(name: str, summary: str, plans: list[dict],
 def refresh_all(*, overwrite: bool = False, notify: bool = True) -> list[str]:
     """Re-run the plan for every account. Weekly cron: fills plans for anything
     still unplanned and refreshes every stance; existing criteria stay unless
-    `overwrite`."""
+    `overwrite`. Run on Sunday evening: the trades it suggests are read at
+    leisure and their tickets follow after Monday's open."""
     from fundmgr import accounts
     log: list[str] = []
     for meta in accounts.list_accounts():

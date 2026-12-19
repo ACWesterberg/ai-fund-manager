@@ -91,7 +91,7 @@ def test_lines_launchd_cannot_express_are_refused():
 def test_the_jobs_deploys_manage_in_cron_are_launchd_jobs_on_the_mac(plists):
     by_command = {p["ProgramArguments"][-1]: label for label, p in plists.items()
                   if "StartCalendarInterval" in p}
-    for sub in ("account-sync --all", "account-plan", "earnings-watch", "report-check",
+    for sub in ("account-sync --all", "account-plan", "account-tickets", "earnings-watch", "report-check",
                 "montrose-import --auto --notify"):
         assert any(f"bin/fund {sub}" in c for c in by_command), sub
     report = next(label for c, label in by_command.items() if "fund report-check" in c)

@@ -130,9 +130,12 @@
 # name appears; Telegram only on a change.
 # */30 9-22 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund account-sync --all >> data/logs/accounts.log 2>&1
 # Broker accounts (/accounts): refresh every holding's hold/add/trim/exit view and fill
-# any missing plan, Saturday morning — one call per account, results to Telegram.
+# any missing plan, Sunday evening — one call per account, results to Telegram.
 # The daily watches above (paper-track) already cover accounts.
-# 41 8 * * 6 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund account-plan >> data/logs/accounts.log 2>&1
+# 11 18 * * 0 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund account-plan >> data/logs/accounts.log 2>&1
+# The order tickets for that plan's trades, after each market opens: a price and
+# news check per trade, then its ticket or the reason it is held back.
+# 5-59/10 9-17 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund account-tickets >> data/logs/accounts.log 2>&1
 # Rules-only paper book: the formula the model is measured against. Acts only when
 # the book is missing or its quarter is up. No model calls.
 # 15 10 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund rules-book --if-due --notify >> data/logs/rules_book.log 2>&1

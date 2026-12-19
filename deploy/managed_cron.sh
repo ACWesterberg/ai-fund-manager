@@ -22,8 +22,14 @@ $BEGIN
 # trading hours and book what changed. Read-only; an LLM call only for a newly
 # bought name; Telegram only on a change.
 */30 9-22 * * 1-5 cd $REPO_DIR && .venv/bin/fund account-sync --all >> data/logs/accounts.log 2>&1
-# Refresh every account holding's hold/add/trim/exit view, Saturday morning.
-41 8 * * 6 cd $REPO_DIR && .venv/bin/fund account-plan >> data/logs/accounts.log 2>&1
+# Refresh every account holding's hold/add/trim/exit view on Sunday evening, to
+# be read before the week starts. It was Saturday 08:41 until 2026-12-19: two
+# days of news then sat between the plan and the first chance to act on it.
+11 18 * * 0 cd $REPO_DIR && .venv/bin/fund account-plan >> data/logs/accounts.log 2>&1
+# The tickets for that plan's trades, once each market has opened: a price and
+# news check, then the ticket or the reason it is held back. Quiet and free
+# when nothing is waiting. Off the half hours, where account-sync runs.
+5-59/10 9-17 * * 1-5 cd $REPO_DIR && .venv/bin/fund account-tickets >> data/logs/accounts.log 2>&1
 # Held positions' reports (real fund). Evening before: a heads-up with the thesis
 # (earnings-watch, no model). Once out: report-check reads it against the thesis
 # — 08:45 lands before the 09:00 open for the usual 07:30 Nordic release; 18:30
@@ -56,7 +62,7 @@ rest="$(printf '%s\n' "$current" | awk -v b="$BEGIN" -v e="$END" '
     !skip')"
 # A job already added by hand outside the block would run twice — say so, and
 # leave it to the operator rather than guess which copy to keep.
-if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan)|earnings-watch|report-check|montrose-import --auto|rules-book|shortlist-warm)'; then
+if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan|tickets)|earnings-watch|report-check|montrose-import --auto|rules-book|shortlist-warm)'; then
     echo "managed_cron: managed jobs already in the crontab outside the managed block — not adding them again"
     exit 0
 fi

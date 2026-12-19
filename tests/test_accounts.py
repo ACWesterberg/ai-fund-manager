@@ -707,6 +707,8 @@ def test_tickets_use_the_orderbook_the_account_holds(paper_dir, mock_market, fak
     slug, _log = accounts.create_from_montrose("Svenska aktier")
     monkeypatch.setattr(account_plan, "write_plans", real_plans)
 
+    _market(monkeypatch, 60)
+
     made: list[tuple] = []
     base = m.Session
 
@@ -745,6 +747,7 @@ def test_a_failed_ticket_keeps_the_size(paper_dir, mock_market, fake_montrose, s
     monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
     slug, _log = accounts.create_from_montrose("Svenska aktier")
     monkeypatch.setattr(account_plan, "write_plans", real_plans)
+    _market(monkeypatch, 60)
     _fake_llm(monkeypatch, [_plan("AAPL", stance="exit"), _plan("VOLV-B.ST")])
     out = {p["ticker"]: p for p in account_plan.write_plans(slug)}   # the fake has no ticket tool
     assert out["AAPL"]["trade"]["shares"] == 5
@@ -767,3 +770,276 @@ def test_the_size_shows_on_the_holding(client):
     assert "view: trim 2" in page
     assert "Sell 2 shares ≈ 4,000 SEK → 42.9% of the account (now 71.4%)" in page
     assert 'href="https://app.montrose.io/trade?ticketId=x"' in page
+
+
+# ── Tickets that wait for the open (engine/account_tickets.py) ────────────────
+
+def _market(monkeypatch, minutes):
+    """Every market has been open this many minutes; 0 means shut."""
+    from fundmgr.engine import account_tickets
+    monkeypatch.setattr(account_tickets, "minutes_open", lambda mic, now=None: float(minutes))
+
+
+@pytest.fixture
+def waiting(paper_dir, mock_market, fake_montrose, monkeypatch):
+    """A linked account whose plan was written with the market shut: an exit of
+    AAPL and an add of VOLV-B.ST, both waiting. Returns what the tests poke at."""
+    import fundmgr.broker.montrose as m
+    import fundmgr.data.quotes as quotes
+    import fundmgr.evidence as evidence
+    import fundmgr.notify.send as send_mod
+    from fundmgr.engine import account_tickets
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(send_mod, "send_telegram",
+                        lambda text, **kw: calls.append((text, kw)) or True)
+    real_plans = account_plan.write_plans
+    monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
+    slug, _log = accounts.create_from_montrose("Svenska aktier")
+    monkeypatch.setattr(account_plan, "write_plans", real_plans)
+
+    made: list[tuple] = []
+
+    class Session(m.Session):
+        def create_trade_ticket(self, side, orderbook_id, quantity, account_id):
+            made.append((side, orderbook_id, quantity))
+            return f"https://app.montrose.io/trade?ticketId=t{len(made)}"
+    monkeypatch.setattr(m, "Session", Session)
+
+    _market(monkeypatch, 0)
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="exit"),
+                            _plan("VOLV-B.ST", stance="add", suggested_weight_pct=30)])
+    out = {p["ticker"]: p for p in account_plan.write_plans(slug)}
+    _meta, store = paper.open_portfolio(slug)
+    ref = {t: out[t]["trade"]["ref_price"] for t in out}
+    state = {"prices": dict(ref), "news": {}}
+    monkeypatch.setattr(quotes, "live_price", lambda t: state["prices"].get(t))
+    monkeypatch.setattr(evidence, "news_items",
+                        lambda t, max_items=8: state["news"].get(t, []))
+
+    def trade(ticker):
+        return json.loads(store.get_meta("paper_position_notes"))[ticker]["stance_trade"]
+
+    return {"slug": slug, "store": store, "out": out, "made": made, "calls": calls,
+            "ref": ref, "state": state, "trade": trade, "tickets": account_tickets}
+
+
+def test_a_plan_written_with_the_market_shut_makes_no_ticket(waiting):
+    assert waiting["made"] == []
+    for ticker in ("AAPL", "VOLV-B.ST"):
+        trade = waiting["trade"](ticker)
+        assert trade["status"] == "waiting" and "ticket_url" not in trade
+        assert trade["ref_price"] and trade["mic"]
+    text, kw = waiting["calls"][-1]
+    assert "No order tickets yet" in text and "nothing is placed" not in text
+    labels = [row[0] for row in kw["buttons"]]
+    assert [lab for lab, _ in labels] == ["✗ Skip SELL 5 AAPL",
+                                          f"✗ Skip BUY {waiting['trade']('VOLV-B.ST')['shares']} VOLV-B.ST"]
+    assert all(data.startswith("at:skip:") for _, data in labels)
+
+
+def test_tickets_follow_once_the_market_has_been_open_long_enough(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    _market(monkeypatch, 3)                       # open, but the quote is still Friday's
+    assert tickets.run_due() == [] and waiting["made"] == []
+
+    _market(monkeypatch, 25)
+    log = tickets.run_due()
+    assert log == ["Svenska aktier: 2 ticket(s) made, 0 held back"]
+    assert [m[:2] for m in waiting["made"]] == [("Sell", 12), ("Buy", 11)]
+    assert waiting["trade"]("AAPL")["status"] == "ticketed"
+    assert "no news since" in waiting["trade"]("AAPL")["check"]
+    text, kw = waiting["calls"][-1]
+    assert "after the open" in text and "✅" in text and "nothing is placed until you do" in text
+    assert all(row[0][1].startswith("https://app.montrose.io/trade") for row in kw["buttons"])
+
+    assert tickets.run_due() == []                # nothing is offered twice
+    assert len(waiting["made"]) == 2
+
+
+def test_a_us_quote_is_live_and_a_nordic_one_is_late(waiting):
+    tickets = waiting["tickets"]
+    assert tickets.due_after_min("XNYS") == 5
+    assert tickets.due_after_min("XSTO") == 20
+
+
+def test_a_jump_since_the_plan_holds_the_ticket_back(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    waiting["state"]["prices"]["AAPL"] = waiting["ref"]["AAPL"] * 1.09
+    _market(monkeypatch, 25)
+    assert tickets.run_due() == ["Svenska aktier: 1 ticket(s) made, 1 held back"]
+    assert [m[0] for m in waiting["made"]] == ["Buy"]          # the exit got no ticket
+    held = waiting["trade"]("AAPL")
+    assert held["status"] == "held" and "up 9.0% since the plan" in held["check"]
+    text, kw = waiting["calls"][-1]
+    assert "held back" in text
+    row = next(r for r in kw["buttons"] if r[0][1].startswith("at:make:"))
+    assert row[0] == ("🎫 SELL 5 AAPL anyway", f"at:make:{held['id']}")
+    assert row[1] == ("✗ Skip", f"at:skip:{held['id']}")
+
+    # The investor can still ask for it.
+    assert "Ticket made" in tickets.make(held["id"])
+    assert waiting["made"][-1][:2] == ("Sell", 12)
+    assert waiting["trade"]("AAPL")["status"] == "ticketed"
+    assert waiting["calls"][-1][1]["buttons"][0][0][0] == "SELL 5 AAPL"
+
+
+def test_a_slide_holds_an_add_back_too(waiting, monkeypatch):
+    waiting["state"]["prices"]["VOLV-B.ST"] = waiting["ref"]["VOLV-B.ST"] * 0.93
+    _market(monkeypatch, 25)
+    waiting["tickets"].run_due()
+    assert "down 7.0% since the plan" in waiting["trade"]("VOLV-B.ST")["check"]
+
+
+def test_the_move_limit_follows_the_names_own_days(waiting):
+    tickets, store = waiting["tickets"], waiting["store"]
+    assert tickets.move_limit_pct(store, "AAPL") == tickets.MOVE_FLOOR_PCT   # one close on file
+
+    def series(ticker, step):
+        price, rows = 100.0, []
+        for day in range(1, 15):
+            price *= 1 + (step if day % 2 else -step)
+            rows.append({"date": f"2026-11-{day:02d}", "open": price, "high": price,
+                         "low": price, "close": price, "volume": 1})
+        store.save_prices(ticker, rows)
+    series("CALM", 0.005)
+    series("WILD", 0.04)
+    series("MAD", 0.20)
+    assert tickets.move_limit_pct(store, "CALM") == tickets.MOVE_FLOOR_PCT
+    assert 9 < tickets.move_limit_pct(store, "WILD") < 11
+    assert tickets.move_limit_pct(store, "MAD") == tickets.MOVE_CAP_PCT
+
+
+def _headline(when, title="Apple raises guidance"):
+    return {"headline": title, "publisher": "Wire", "published": when, "summary": "", "url": ""}
+
+
+def test_news_since_the_plan_is_judged(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    waiting["state"]["news"]["AAPL"] = [
+        _headline("2020-01-01T10:00:00Z", "Old story"),              # before the plan
+        _headline("2099-01-01T10:00:00Z")]
+    seen = {}
+
+    def judge(ticker, trade, note, move, headlines):
+        seen["headlines"] = [h["headline"] for h in headlines]
+        return {"proceed": False, "reason": "Apple raised its guidance this morning"}
+    monkeypatch.setattr(tickets, "judge_news", judge)
+    _market(monkeypatch, 25)
+    tickets.run_due()
+    assert seen["headlines"] == ["Apple raises guidance"]
+    held = waiting["trade"]("AAPL")
+    assert held["status"] == "held" and "raised its guidance" in held["check"]
+    assert "• 2099-01-01: Apple raises guidance" in waiting["calls"][-1][0]
+    assert waiting["trade"]("VOLV-B.ST")["status"] == "ticketed"
+
+
+def test_news_that_changes_nothing_lets_the_ticket_through(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    waiting["state"]["news"]["AAPL"] = [_headline("2099-01-01T10:00:00Z", "Tech stocks mixed")]
+    monkeypatch.setattr(tickets, "judge_news", lambda *a: {"proceed": True, "reason": ""})
+    _market(monkeypatch, 25)
+    tickets.run_due()
+    done = waiting["trade"]("AAPL")
+    assert done["status"] == "ticketed" and "1 new headline, none that changes" in done["check"]
+
+
+def test_news_that_cannot_be_judged_holds_the_ticket_back(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    waiting["state"]["news"]["AAPL"] = [_headline("2099-01-01T10:00:00Z")]
+    _market(monkeypatch, 25)                      # no OPENAI_API_KEY: the judge cannot run
+    tickets.run_due()
+    assert "news check could not run" in waiting["trade"]("AAPL")["check"]
+
+
+def test_a_headline_with_a_day_but_no_time_counts_from_the_next_day(waiting, monkeypatch):
+    from datetime import datetime, timezone
+    import fundmgr.evidence as evidence
+    tickets = waiting["tickets"]
+    monkeypatch.setattr(evidence, "news_items", lambda t, max_items=8: [
+        _headline("2026-12-20", "Same day"), _headline("2026-12-21", "Next day"),
+        _headline("", "Undated"), _headline(str(int(datetime(2026, 12, 20, 19, tzinfo=timezone.utc)
+                                                    .timestamp())), "Epoch, later that evening")])
+    plan_time = datetime(2026, 12, 20, 17, 11, tzinfo=timezone.utc)
+    assert [h["headline"] for h in tickets.news_since("AAPL", plan_time)] == [
+        "Next day", "Epoch, later that evening"]
+
+
+def test_a_skipped_trade_gets_no_ticket_and_can_come_back(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    trade_id = waiting["trade"]("AAPL")["id"]
+    assert "No ticket will be made" in tickets.dismiss(trade_id)
+    _market(monkeypatch, 25)
+    assert tickets.run_due() == ["Svenska aktier: 1 ticket(s) made, 0 held back"]
+    assert [m[0] for m in waiting["made"]] == ["Buy"]
+    assert waiting["trade"]("AAPL")["status"] == "dismissed"
+
+    assert "Restored" in tickets.restore(trade_id)
+    tickets.run_due()
+    assert waiting["made"][-1][:2] == ("Sell", 12)
+
+    with pytest.raises(LookupError):
+        tickets.dismiss("deadbeef")
+
+
+def test_no_price_waits_then_says_so(waiting, monkeypatch):
+    tickets = waiting["tickets"]
+    waiting["state"]["prices"]["AAPL"] = None
+    _market(monkeypatch, 25)
+    tickets.run_due()
+    assert waiting["trade"]("AAPL")["status"] == "waiting"       # tried again on the next pass
+    _market(monkeypatch, tickets.GIVE_UP_MIN + 5)
+    tickets.run_due()
+    held = waiting["trade"]("AAPL")
+    assert held["status"] == "held" and "no price" in held["check"]
+
+
+def test_a_sale_made_by_hand_meanwhile_leaves_nothing_to_ticket(waiting, monkeypatch):
+    waiting["store"].upsert_position("AAPL", 0, 0)
+    _market(monkeypatch, 25)
+    waiting["tickets"].run_due()
+    assert [m[0] for m in waiting["made"]] == ["Buy"]
+    assert waiting["trade"]("AAPL")["status"] == "dismissed"
+
+
+def test_an_old_plan_is_not_acted_on(waiting, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    _market(monkeypatch, 25)
+    later = datetime.now(timezone.utc) + timedelta(days=8)
+    assert waiting["tickets"].run_due(now=later) == []
+    assert waiting["made"] == [] and "too old" in waiting["trade"]("AAPL")["check"]
+
+
+def test_the_dashboard_can_skip_and_bring_back(client, fake_montrose, monkeypatch):
+    real_plans = account_plan.write_plans
+    monkeypatch.setattr(account_plan, "write_plans", lambda *a, **k: [])
+    slug, _log = accounts.create_from_montrose("Svenska aktier")
+    monkeypatch.setattr(account_plan, "write_plans", real_plans)
+    _market(monkeypatch, 0)
+    _fake_llm(monkeypatch, [_plan("AAPL", stance="exit"), _plan("VOLV-B.ST")])
+    account_plan.write_plans(slug, notify=False)
+    _meta, store = paper.open_portfolio(slug)
+    trade_id = json.loads(store.get_meta("paper_position_notes"))["AAPL"]["stance_trade"]["id"]
+
+    page = client.get(f"/accounts/{slug}").text
+    assert "No order ticket yet" in page and f"/trade/{trade_id}/skip" in page
+
+    r = client.post(f"/accounts/{slug}/trade/{trade_id}/skip", follow_redirects=False)
+    assert r.status_code == 303 and "Skipped" in r.headers["location"].replace("+", " ")
+    page = client.get(f"/accounts/{slug}").text
+    assert f"/trade/{trade_id}/undo" in page and f"/trade/{trade_id}/skip" not in page
+
+    client.post(f"/accounts/{slug}/trade/{trade_id}/undo", follow_redirects=False)
+    assert f"/trade/{trade_id}/skip" in client.get(f"/accounts/{slug}").text
+    assert client.post(f"/accounts/{slug}/trade/{trade_id}/sell", follow_redirects=False).status_code == 404
+
+
+def test_calendars_for_holdings_outside_the_universe():
+    from datetime import datetime, timezone
+    from fundmgr.data.market_hours import calendar_for, minutes_open
+    assert calendar_for("XVIVO.ST") == "XSTO" and calendar_for("META") == "XNYS"
+    assert calendar_for("AAPL", "NASDAQ") == "XNAS" and calendar_for("X.ZZ") is None
+    assert minutes_open("XSTO", datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc)) == 0      # Sunday
+    assert minutes_open("XSTO", datetime(2026, 12, 21, 8, 25, tzinfo=timezone.utc)) == 25     # 09:25 CET
+    assert minutes_open("XNYS", datetime(2026, 12, 21, 14, 40, tzinfo=timezone.utc)) == 10
+    assert minutes_open("XSTO", datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)) == 0       # Christmas Eve

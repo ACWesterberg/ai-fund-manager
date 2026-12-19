@@ -3532,6 +3532,35 @@ def account_plan_cmd(slug: str | None, tickers: tuple[str, ...], overwrite: bool
         click.echo(f"  {line}")
 
 
+@cli.command("account-tickets")
+@click.option("--skip", "skip_id", default=None, metavar="ID", help="Skip a suggested trade.")
+@click.option("--make", "make_id", default=None, metavar="ID",
+              help="Make a trade's ticket now, without the check.")
+@click.option("--undo", "undo_id", default=None, metavar="ID", help="Bring back a skipped trade.")
+@click.option("--quiet", is_flag=True, help="Do not send Telegram messages.")
+def account_tickets_cmd(skip_id: str | None, make_id: str | None, undo_id: str | None,
+                        quiet: bool):
+    """Make the order tickets a plan left waiting for the open.
+
+    With no option (the cron form): every waiting trade whose market has been
+    open long enough is checked for a price move and for news since the plan,
+    then gets its ticket or is held back with the reason. Quiet when nothing
+    is waiting."""
+    from fundmgr.engine import account_tickets
+    try:
+        if skip_id:
+            click.echo(account_tickets.dismiss(skip_id))
+        elif undo_id:
+            click.echo(account_tickets.restore(undo_id))
+        elif make_id:
+            click.echo(account_tickets.make(make_id, notify=not quiet))
+        else:
+            for line in account_tickets.run_due(notify=not quiet):
+                click.echo(f"  {line}")
+    except (LookupError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from e
+
+
 @cli.command("paper-list")
 def paper_list():
     """List the paper portfolios and their current state."""

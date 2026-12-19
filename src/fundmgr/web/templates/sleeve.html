@@ -318,6 +318,27 @@
          class="ml-1 text-teal-400 hover:text-teal-300 font-semibold">Open the order in Montrose →</a>
       <span class="text-slate-500">(you set the limit and approve it there)</span>
       {% endif %}</p>
+    {% if st.ticket_text %}
+    <p class="text-[12px] text-slate-400 mt-1">{{ st.ticket_text }}</p>
+    {% endif %}
+    {% if st.stance_trade.id and st.stance_trade.shares %}
+    <div class="mt-1.5 flex flex-wrap gap-2">
+      {% if st.stance_trade.status == 'held' %}
+      <form method="post" action="{{ book_prefix }}/trade/{{ st.stance_trade.id }}/make" class="inline">
+        <button type="submit" class="text-[12px] font-semibold text-teal-400 hover:text-teal-300 border border-teal-900 rounded-md px-2.5 py-1.5">Make the ticket anyway</button>
+      </form>
+      {% endif %}
+      {% if st.stance_trade.status == 'dismissed' %}
+      <form method="post" action="{{ book_prefix }}/trade/{{ st.stance_trade.id }}/undo" class="inline">
+        <button type="submit" class="text-[12px] font-semibold text-slate-300 hover:text-white border border-slate-700 rounded-md px-2.5 py-1.5">Bring it back</button>
+      </form>
+      {% else %}
+      <form method="post" action="{{ book_prefix }}/trade/{{ st.stance_trade.id }}/skip" class="inline">
+        <button type="submit" class="text-[12px] font-semibold text-slate-300 hover:text-white border border-slate-700 rounded-md px-2.5 py-1.5">Skip this trade</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
     {% endif %}
     {% endif %}
 

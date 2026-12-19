@@ -818,6 +818,29 @@ async def montrose_import_callback(update: "Update", context: "ContextTypes.DEFA
     await query.edit_message_text(f"{original}\n\n{result}"[:4000])
 
 
+async def account_ticket_callback(update: "Update", context: "ContextTypes.DEFAULT_TYPE") -> None:
+    """Skip a suggested account trade, or make a held-back ticket anyway. Only
+    the tapped row leaves the keyboard: one message carries a button per trade."""
+    import asyncio
+
+    query = update.callback_query
+    await query.answer()
+    m = re.fullmatch(r"at:(skip|make):([0-9a-f]{8})", query.data or "")
+    if not m:
+        return
+    action, trade_id = m.groups()
+    ok, output = await asyncio.to_thread(_run_cli_ok, "account-tickets", f"--{action}", trade_id,
+                                         timeout=120)
+    markup = query.message.reply_markup if query.message else None
+    if ok and markup:
+        rows = [row for row in markup.inline_keyboard
+                if not any((b.callback_data or "").endswith(f":{trade_id}") for b in row)]
+        await query.edit_message_reply_markup(
+            reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+    if query.message:
+        await query.message.reply_text(output if ok else f"❌ {output}"[:4000])
+
+
 async def cmd_montrose_tickets(update: "Update", context: "ContextTypes.DEFAULT_TYPE") -> None:
     await update.message.reply_text("⏳ Making Montrose tickets for the latest run…")
     await _run_cli_bg(update, context, "montrose-tickets", "--notify", timeout=300,
@@ -1286,6 +1309,8 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.PHOTO, photo_handler))
     app.add_handler(CallbackQueryHandler(fill_callback, pattern="^fill_"))
     app.add_handler(CallbackQueryHandler(montrose_import_callback, pattern=r"^mi:(book|skip):\d+$"))
+    app.add_handler(CallbackQueryHandler(account_ticket_callback,
+                                         pattern=r"^at:(skip|make):[0-9a-f]{8}$"))
     # Before text_handler: within a group only the first matching handler runs.
     app.add_handler(MessageHandler(
         filters.TEXT & ~filters.COMMAND & filters.Regex(r"(localhost|127\.0\.0\.1):8765/callback"),

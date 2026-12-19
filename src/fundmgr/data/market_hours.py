@@ -37,6 +37,17 @@ _EXCHANGE_TO_CALENDAR: dict[str, str] = {
 }
 
 
+# Yahoo suffix -> calendar, for a holding that is in no universe file. A broker
+# account can hold anything, and with no calendar a name cannot be told open
+# from shut.
+_SUFFIX_TO_CALENDAR: dict[str, str] = {
+    "ST": "XSTO", "CO": "XCSE", "OL": "XOSL", "HE": "XHEL", "IC": "XICE",
+    "DE": "XETR", "F": "XFRA", "PA": "XPAR", "AS": "XAMS", "BR": "XBRU",
+    "MC": "XMAD", "MI": "XMIL", "LS": "XLIS", "VI": "XWBO", "IR": "XDUB",
+    "L": "XLON", "SW": "XSWX", "TO": "XTSE", "AX": "XASX", "HK": "XHKG", "T": "XTKS",
+}
+
+
 # XNYS and XNAS keep the same holiday schedule (US federal calendar + the NYSE
 # rules), so for "is this market trading today" they are one venue. Nothing
 # else here is grouped: the Nordic exchanges genuinely differ from each other
@@ -131,5 +142,38 @@ def next_session(mic: str, after: datetime | None = None):
         end = start + pd.Timedelta(days=_NEXT_SESSION_HORIZON_DAYS)
         sessions = _calendar(mic).sessions_in_range(start, end)
         return sessions[0].date() if len(sessions) else None
+    except Exception:
+        return None
+
+
+def calendar_for(ticker: str, exchange: str = "") -> str | None:
+    """The calendar a Yahoo symbol trades on: its universe exchange when one is
+    given, else its suffix. A bare symbol is a US listing. None when unknown."""
+    mic = _EXCHANGE_TO_CALENDAR.get((exchange or "").upper())
+    if mic:
+        return mic
+    symbol = (ticker or "").strip().upper()
+    if not symbol:
+        return None
+    if "." not in symbol:
+        return "XNYS"
+    return _SUFFIX_TO_CALENDAR.get(symbol.rsplit(".", 1)[1])
+
+
+def minutes_open(mic: str, when: datetime | None = None) -> float | None:
+    """Minutes since `mic`'s current session opened; 0.0 while it is shut.
+
+    None when it cannot be decided, so a caller can choose how to fail.
+    """
+    try:
+        import pandas as pd
+        ts = pd.Timestamp(when or datetime.now(timezone.utc))
+        if ts.tzinfo is None:
+            ts = ts.tz_localize("UTC")
+        cal = _calendar(mic)
+        if not cal.is_open_on_minute(ts):
+            return 0.0
+        opened = cal.session_open(cal.minute_to_session(ts))
+        return max((ts - opened).total_seconds() / 60, 0.0)
     except Exception:
         return None

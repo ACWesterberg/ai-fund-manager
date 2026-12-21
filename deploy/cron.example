@@ -33,7 +33,9 @@
 
 # Stop-loss checks — every 15 min during OMX trading hours (09:00–17:30 CET)
 # Matches yfinance's 15-min data delay — checking more often gives no benefit
-*/15 9-17 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund check-stops >> data/logs/stops.log 2>&1
+# The braces make the ping part of the job: it is sent only when check-stops exits 0, so
+# the outside monitor (deploy/heartbeat.sh) hears nothing when the check fails or never runs.
+*/15 9-17 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && { .venv/bin/fund check-stops && deploy/heartbeat.sh HEARTBEAT_STOPS_URL; } >> data/logs/stops.log 2>&1
 
 
 # ═══ SIMULATIONS PAUSED (2026-10-09) ═════════════════════════════════════════
@@ -164,7 +166,9 @@
 # for a weekly drift. Raise it per sleeve, once, and it sticks:
 #   .venv/bin/fund paper-review <slug> --turnover 50
 
-0 18 * * 1 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund paper-review --all >> data/logs/paper_review.log 2>&1
+# Off since the Mac move (owner, 2026-12-21): it never ran on the Pi, and the move changes
+# nothing about what runs. Uncomment to start weekly sleeve reviews.
+# 0 18 * * 1 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund paper-review --all >> data/logs/paper_review.log 2>&1
 
 # Optional: intraday kill-line + horizon checks, if a daily sweep is too slow to
 # hear that a position has broken its max-drop line. Cheap (no LLM, live quotes)
@@ -195,8 +199,13 @@
 # See deploy/BACKUP.md for one-time rclone setup.
 
 # Daily backup — 03:00 CET
-0 3 * * * cd /home/alexander/Documents/ai-fund-manager && deploy/backup.sh >> data/logs/backup.log 2>&1
+0 3 * * * cd /home/alexander/Documents/ai-fund-manager && { deploy/backup.sh && deploy/heartbeat.sh HEARTBEAT_BACKUP_URL; } >> data/logs/backup.log 2>&1
 
 # Post-run snapshots after the Monday decision runs (captures post-decision state)
-0 11 * * 1 cd /home/alexander/Documents/ai-fund-manager && deploy/backup.sh >> data/logs/backup.log 2>&1
-0 18 * * 1 cd /home/alexander/Documents/ai-fund-manager && deploy/backup.sh >> data/logs/backup.log 2>&1
+0 11 * * 1 cd /home/alexander/Documents/ai-fund-manager && { deploy/backup.sh && deploy/heartbeat.sh HEARTBEAT_BACKUP_URL; } >> data/logs/backup.log 2>&1
+0 18 * * 1 cd /home/alexander/Documents/ai-fund-manager && { deploy/backup.sh && deploy/heartbeat.sh HEARTBEAT_BACKUP_URL; } >> data/logs/backup.log 2>&1
+# ═══ OUTSIDE MONITOR — is this machine up at all ═══════════════════════════
+# A ping every 15 minutes, day and night. The monitor alerts when they stop (power cut,
+# crash, no network). check-stops and the backup send their own pings above. Settings:
+# HEARTBEAT_ALIVE_URL, HEARTBEAT_STOPS_URL, HEARTBEAT_BACKUP_URL in .env (deploy/MIGRATE-TO-MAC.md).
+*/15 * * * * cd /home/alexander/Documents/ai-fund-manager && deploy/heartbeat.sh HEARTBEAT_ALIVE_URL >> data/logs/heartbeat.log 2>&1

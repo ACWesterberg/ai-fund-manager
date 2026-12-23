@@ -1,0 +1,35 @@
+{# Skeleton shared by every page of the redesigned interface. Main pages extend
+   ui/main.html, level-2 pages ui/level2.html. No third-party requests: the
+   stylesheets and the font are served from /static/ui. #}
+{% from "ui/_icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#dde6f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121a2a" media="(prefers-color-scheme: dark)">
+  <title>{% block page_title %}{{ title }}{% endblock %} · AI Fund Manager</title>
+  <link rel="preload" href="{{ asset('ui/fonts/plus-jakarta-sans-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ asset('ui/tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset('ui/ui.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<div class="app {% block app_class %}{% endblock %}">
+  {% block rail %}{% endblock %}
+  <div class="page">
+    <header class="band">{% block band %}{% endblock %}</header>
+    <main class="sheet {% block sheet_class %}{% endblock %}">
+      <div class="sheet-main">{% block content %}{% endblock %}</div>
+      {% block panel %}{% endblock %}
+    </main>
+  </div>
+  {% block nav %}{% endblock %}
+</div>
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+{% block sheets %}{% endblock %}
+<script src="{{ asset('ui/ui.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

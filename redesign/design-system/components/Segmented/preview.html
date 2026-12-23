@@ -1,0 +1,24 @@
+<!-- @dsCard group="Controls" height=110 subtitle="Period select and two-way choices" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:var(--sheet);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.wrap{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:390px;box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m{color:var(--ink-muted)}.sub{font-size:12px;line-height:16px}
+.mg{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;flex:none;border-radius:50%}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--radius-card)}
+.ctl{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:var(--radius-tag);background:var(--control);color:var(--on-control);font-weight:600;font-size:12px;border:0;font-family:inherit}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:var(--radius-control);font-weight:600;font-size:14px;border:0;font-family:inherit;flex:1}
+.sel{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 12px;border-radius:10px;background:var(--soft);font-size:12px;font-weight:500}
+.seg{display:flex;padding:4px;border-radius:var(--radius-control);background:var(--soft)}.seg a{flex:1;height:36px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-weight:600;color:var(--ink-muted)}.seg a[aria-pressed=true]{background:var(--tile);color:var(--on-tile)}
+</style>
+</head>
+<body>
+<div class="wrap"><span class="sel" style="align-self:flex-start">1M <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><div class="seg"><a href="#" aria-pressed="true">Portfolio</a><a href="#" aria-pressed="false">Activity</a></div></div>
+</body>
+</html>

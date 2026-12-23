@@ -1,0 +1,34 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+html,body{margin:0;height:288px;background:var(--sheet);overflow:hidden}
+.cv{position:relative;width:960px;height:288px}
+svg{position:absolute;left:0;top:0}
+.acc{fill:var(--accent)}.ink{fill:var(--ink)}.lab{fill:var(--tile-label)}.cut{fill:var(--sheet)}
+.slab{rx:var(--radius-sheet)}.tile{rx:var(--radius-card)}.bar{rx:var(--radius-nav)}.sq{rx:var(--radius-tag)}
+.txt{position:absolute;left:40px;bottom:36px;max-width:440px}
+.name{font-family:var(--font-sans);font-weight:600;font-size:88px;line-height:.95;color:var(--ink);margin:0}
+.tag{font-family:var(--font-sans);font-size:14px;line-height:1.4;color:var(--ink-muted);margin:14px 0 0}
+</style>
+</head>
+<body>
+<div class="cv">
+<svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+<!-- blocks: accent 392x216 slab (radius-sheet 32, bleeds top and right), two ink tiles 184x104 (radius-card 18), tile-label bar 464x64 (radius-nav 20, bleeds bottom and right)
+     arrangement: the Today skeleton abstracted — a band slab with the two tiles overlapping its lower edge and the ticket bar below, x 496-960
+     pattern: geometric, modular, dense UI (README: band, tiles, sheet, floating nav of square buttons) — five nav squares cut out of the slab in the ground colour
+     scales: squares 28 (radius-tag 10) at a 40 pitch (space-4 16 + 24), tile gap 16 (space-4), bar gap 16 -->
+<rect class="acc slab" x="600" y="-32" width="392" height="216"/>
+<rect class="cut sq" x="640" y="36" width="28" height="28"/><rect class="cut sq" x="680" y="36" width="28" height="28"/><rect class="cut sq" x="720" y="36" width="28" height="28"/><rect class="cut sq" x="760" y="36" width="28" height="28"/><rect class="cut sq" x="800" y="36" width="28" height="28"/>
+<rect class="ink tile" x="496" y="112" width="184" height="104"/>
+<rect class="ink tile" x="696" y="112" width="184" height="104"/>
+<rect class="lab bar" x="496" y="232" width="480" height="64"/>
+</svg>
+<div class="txt"><p class="name">AI Fund Manager</p><p class="tag">What your real money is waiting on, and why. The app never trades.</p></div>
+</div>
+</body>
+</html>

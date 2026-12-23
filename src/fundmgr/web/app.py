@@ -67,6 +67,13 @@ app.include_router(account_router)
 from fundmgr.web.whatif import router as whatif_router  # noqa: E402
 app.include_router(whatif_router)
 
+# The redesigned interface, beside the old pages until each one is replaced
+# (redesign/). Its stylesheets and font are local files, behind the same login.
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+from fundmgr.web.ui import STATIC_DIR, router as ui_router  # noqa: E402
+app.include_router(ui_router)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 # Use Jinja2 directly — Starlette's Jinja2Templates has a cache bug on Python 3.14
 _jinja_env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 from fundmgr.web.nav import install as _install_nav  # noqa: E402

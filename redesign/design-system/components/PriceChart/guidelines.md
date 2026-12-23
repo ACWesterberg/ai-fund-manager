@@ -1,0 +1,1 @@
+The holding chart: price since the first buy in `chart-1` with a fading area, plan lines dashed in `chart-baseline` and labelled at the left end in `ink-faint`, a dot at now. In the plan editor (E3) the line being moved is solid `accent` with a round handle, the other lines have small handles, and the old value stays dotted as "was 330".

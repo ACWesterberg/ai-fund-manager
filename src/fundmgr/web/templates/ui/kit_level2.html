@@ -1,0 +1,12 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui %}
+{% block content %}
+<section class="section stack">
+  <div class="row">{{ ui.mono("MYCR.ST", "Mycronic", "lg") }}
+    <span><span class="figure">412.40 <span class="unit">SEK</span></span><br><span class="sub muted">ISK · {{ ui.money_tag("real", inline=True) }} · {{ 1.1|change }} today</span></span></div>
+  {{ ui.insight("Past its first target", "The plan takes a third at 410 and lets the rest ride to 460", ask_href="#") }}
+  <p class="sub muted">Plan · AI, edited by you</p>
+  {{ ui.ticket_bar("#", "Owed · 1h", "Sell 20 of 60") }}
+  <div class="row">{{ ui.button("I placed it", "soft", grow=True) }}{{ ui.button("Not doing it", "soft", grow=True) }}</div>
+</section>
+{% endblock %}

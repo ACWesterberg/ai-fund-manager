@@ -1,0 +1,170 @@
+{# The design system's components as macros. Guidelines for each are in
+   redesign/design-system/components/<Name>/guidelines.md. #}
+{% from "ui/_icons.html" import icon %}
+
+{% macro mono(ticker, name=None, size="") -%}
+{%- set m = monogram(ticker, name) -%}
+<span class="monogram {{ m.tone }} {{ size }}" aria-hidden="true">{{ m.letters }}</span>
+{%- endmacro %}
+
+{# Button: variant is primary, soft, quiet or plain. One primary per screen, and
+   never on a screen with a ticket bar. #}
+{% macro button(label, variant="soft", href=None, type="button", block=False, grow=False, tall=False, attrs="") -%}
+{%- set cls = "btn " ~ variant ~ (" block" if block else "") ~ (" grow" if grow else "") ~ (" tall" if tall else "") -%}
+{%- if href -%}<a class="{{ cls }}" href="{{ href }}" {{ attrs|safe }}>{{ label }}</a>
+{%- else -%}<button class="{{ cls }}" type="{{ type }}" {{ attrs|safe }}>{{ label }}</button>{%- endif -%}
+{%- endmacro %}
+
+{# Small control: 32px inside a card row (Ticket, Book, Ask about it). #}
+{% macro control(label, href=None, aria_label=None) -%}
+{%- if href -%}<a class="ctl" href="{{ href }}"{% if aria_label %} aria-label="{{ aria_label }}"{% endif %}>{{ label }}</a>
+{%- else -%}<button class="ctl" type="button"{% if aria_label %} aria-label="{{ aria_label }}"{% endif %}>{{ label }}</button>{%- endif -%}
+{%- endmacro %}
+
+{% macro link(label, href) -%}
+<a class="link" href="{{ href }}">{{ label }} {{ icon("chevron-right", 16) }}</a>
+{%- endmacro %}
+
+{# MoneyTag: kind is real, paper or experiment. The word and the shape both say it. #}
+{% macro money_tag(kind, inline=False) -%}
+<span class="tag {{ kind }}{{ ' inline' if inline else '' }}">{{ kind }}</span>
+{%- endmacro %}
+
+{# ConsensusBeads: always beside text that says the same thing. #}
+{% macro beads(agreed, total=5) -%}
+<span class="beads" role="img" aria-label="{{ agreed }} of {{ total }} models agree">
+{%- for i in range(total) %}<i{% if i >= agreed %} class="off"{% endif %}></i>{% endfor -%}
+</span>
+{%- endmacro %}
+
+{# BandTiles: tiles is a list of {label, icon, value, sub, href}. #}
+{% macro band_tiles(tiles) -%}
+<div class="tiles">
+{%- for t in tiles %}
+  <a class="tile" href="{{ t.href }}">
+    <span class="tile-label">{{ icon(t.icon, 16) }} {{ t.label }}</span>
+    <span class="tile-value">{{ t.value }}</span>
+    <span class="tile-sub">{{ t.sub }}</span>
+  </a>
+{%- endfor %}
+</div>
+{%- endmacro %}
+
+{# SheetHeader: heading, the real-money figure, a warn line when any account in the
+   total is stale, the period select, the unit once, one chip per account. #}
+{% macro sheet_header(heading, figure, unit="SEK", warn=None, period="1M", chips_caption=None, chips=[]) -%}
+<div class="row-between">
+  <div>
+    <h2 class="heading">{{ heading }}</h2>
+    <div class="figure">{{ figure }} <span class="unit">{{ unit }}</span></div>
+  </div>
+  {{ period_select(period) }}
+</div>
+{% if warn %}<p class="warn-line" style="margin-top:4px">{{ icon("warn", 16) }} {{ warn }}</p>{% endif %}
+{% if chips %}
+<p class="sub muted" style="margin-top:12px">{{ chips_caption }}</p>
+<div class="chips" style="margin-top:6px">
+  {%- for c in chips %}<span class="chip-pill">{{ c.label }} <b>{{ c.change|change(unit=False) }}</b></span>{% endfor -%}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro period_select(value) -%}
+<button class="select" type="button" aria-label="Period: {{ value }}" disabled>{{ value }} {{ icon("chevron-down", 16) }}</button>
+{%- endmacro %}
+
+{# Segmented: options is a list of {label, href, selected}. #}
+{% macro segmented(options, label) -%}
+<div class="segmented" role="group" aria-label="{{ label }}">
+{%- for o in options %}<a href="{{ o.href }}" aria-pressed="{{ 'true' if o.selected else 'false' }}">{{ o.label }}</a>{% endfor -%}
+</div>
+{%- endmacro %}
+
+{# Tabs: tabs is a list of {label, href, selected}. #}
+{% macro tabs(tabs) -%}
+<div class="tabs" role="tablist">
+{%- for t in tabs %}<a href="{{ t.href }}" role="tab" aria-selected="{{ 'true' if t.selected else 'false' }}">{{ t.label }}</a>{% endfor -%}
+</div>
+{%- endmacro %}
+
+{# OrderCard: the left part is a link that opens the item; the button is separate
+   and does what it says. Never nest the button inside the link. #}
+{% macro order_card(ticker, name, title, sub, age, action, action_label, href="#", selected=False) -%}
+<div class="card order-card{{ ' selected' if selected else '' }}">
+  <a class="order-link" href="{{ href }}">
+    {{ mono(ticker, name) }}
+    <span class="order-text"><b>{{ title }}</b><span class="sub">{{ sub }}</span></span>
+  </a>
+  <span class="order-age">{{ age }}</span>
+  <button class="order-button" type="button" aria-label="{{ action_label }}">{{ action }}</button>
+</div>
+{%- endmacro %}
+
+{# TicketBar: opens a pre-filled ticket in Montrose. One per screen; never for
+   paper or experiments. small is the age ("Owed · 1h") or SEK ("≈ 4,446 SEK"). #}
+{% macro ticket_bar(href, small, order) -%}
+<a class="ticket-bar" href="{{ href }}" rel="noopener">
+  <span class="label">Ticket in Montrose {{ icon("chevron-right", 16) }}</span>
+  <span class="ticket-chip"><small>{{ small }}</small>{{ order }}</span>
+</a>
+{%- endmacro %}
+
+{# Insight: explains, never acts. The only control is "Ask about it". #}
+{% macro insight(title, text, ask_href=None) -%}
+<div class="card insight">
+  <span class="insight-icon">{{ icon("spark", 16) }}</span>
+  <span class="insight-text"><b>{{ title }}</b><span class="muted">{{ text }}</span></span>
+  {% if ask_href %}{{ control("Ask about it", href=ask_href) }}{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro bars_legend() -%}
+<div class="legend"><span><i class="legend-swatch allowed"></i>allowed</span><span><i class="legend-swatch cut"></i>cut by a rule</span></div>
+{%- endmacro %}
+
+{# Wanted against allowed: always with bars_legend() above and the numbers in words. #}
+{% macro bar_wanted(title, wanted, allowed, words) -%}
+<div>
+  <div class="row-between"><b class="row-title">{{ title }}</b><span class="sub muted">{{ words }}</span></div>
+  <div class="bar-track" role="img" aria-label="{{ title }}: {{ words }}">
+    <span class="wanted" style="width:100%"></span>
+    <span class="allowed" style="width:{{ (100 * allowed / wanted)|round|int if wanted else 0 }}%"></span>
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro bar_progress(title, done, total, words) -%}
+<div>
+  <div class="row-between"><b class="row-title">{{ title }}</b><span class="sub muted">{{ words }}</span></div>
+  <div class="bar-track progress" role="img" aria-label="{{ title }}: {{ words }}">
+    <span class="allowed" style="width:{{ (100 * done / total)|round|int if total else 0 }}%"></span>
+  </div>
+</div>
+{%- endmacro %}
+
+{# Toast: what happened, and Undo. Shown by ui.js in the page's toast region. #}
+{% macro toast(text, undo_label="Undo") -%}
+<div class="toast" role="status"><span>{{ text }}</span><button class="ctl" type="button">{{ undo_label }}</button></div>
+{%- endmacro %}
+
+{# Bottom sheet: a modal dialog. Open it from any element with
+   data-open-sheet="<id>"; every sheet has a visible close button. #}
+{% macro bottom_sheet(id, title) -%}
+<dialog class="bottom-sheet" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="row-between">
+    <h2 class="sheet-title" id="{{ id }}-title">{{ title }}</h2>
+    <button class="icon-button soft" type="button" data-close-sheet aria-label="Close">{{ icon("close") }}</button>
+  </div>
+  {{ caller() }}
+</dialog>
+{%- endmacro %}
+
+{# Empty state: a dashed card saying what will fill it. #}
+{% macro empty(title, text) -%}
+<div class="card dashed empty"><b>{{ title }}</b>{{ text }}{{ caller() if caller else "" }}</div>
+{%- endmacro %}
+
+{% macro warn_box(first, rest) -%}
+<p class="warn-box"><b>{{ first }}</b> {{ rest }}</p>
+{%- endmacro %}

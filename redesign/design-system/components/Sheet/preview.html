@@ -1,0 +1,28 @@
+<!-- @dsCard group="Feedback" height=380 subtitle="Bottom sheet; the password sheet" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:var(--sheet);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.wrap{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:390px;box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m{color:var(--ink-muted)}.sub{font-size:12px;line-height:16px}
+.mg{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;flex:none;border-radius:50%}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--radius-card)}
+.ctl{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:var(--radius-tag);background:var(--control);color:var(--on-control);font-weight:600;font-size:12px;border:0;font-family:inherit}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:var(--radius-control);font-weight:600;font-size:14px;border:0;font-family:inherit;flex:1}
+.sc{background:var(--scrim);padding-top:24px}.bs{background:var(--sheet);border-radius:28px 28px 0 0;padding:10px 16px 20px}.hd{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 14px}
+.fld{height:48px;border-radius:var(--radius-control);border:1px solid var(--line-strong);background:var(--field);display:flex;align-items:center;padding:0 14px;letter-spacing:4px}
+</style>
+</head>
+<body>
+<div class="sc"><div class="bs"><div class="hd"></div><div style="font-size:20px;font-weight:600">Confirm it’s you</div><div class="m sub" style="margin-top:4px">You’re changing a plan by hand</div>
+<div class="card" style="margin-top:14px;padding:12px;display:flex;gap:12px;align-items:center"><span class="mg" style="width:32px;height:32px;background:var(--monogram-2);font-size:10px">MY</span><span><b style="font-weight:600">Mycronic · ISK</b><br><span class="m sub">Floor 330 → 360</span></span></div>
+<label class="m sub" style="display:block;margin-top:14px" for="pw">Password</label><div class="fld" id="pw" style="margin-top:6px">••••••••••</div>
+<button class="btn" style="margin-top:14px;width:100%;height:52px;background:var(--accent);color:var(--on-accent)">Confirm and save</button>
+<button class="btn" style="width:100%;background:none;color:var(--ink)">Cancel</button></div></div>
+</body>
+</html>

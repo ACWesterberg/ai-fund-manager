@@ -1,0 +1,121 @@
+{# Every component on the real tokens, with the example values the design system
+   uses. A page for checking the build against redesign/design-system; not linked
+   from the nav. #}
+{% extends "ui/main.html" %}
+{% import "ui/_macros.html" as ui %}
+{% from "ui/_icons.html" import icon %}
+{% block meta %}Example values{% endblock %}
+
+{% block band_extra %}
+<div class="band-extra">
+{{ ui.band_tiles([
+  {"label": "Waiting on you", "icon": "clock", "value": "3 orders", "sub": "18,840 SEK, oldest 20h", "href": "#orders"},
+  {"label": "Not working", "icon": "warn", "value": "1 thing", "sub": "KF sync failed 06:00", "href": "#states"},
+]) }}
+</div>
+{% endblock %}
+
+{% block sheet_class %}with-panel{% endblock %}
+
+{% block content %}
+<section class="section" aria-label="Theme">
+  <div class="segmented" role="group" aria-label="Theme" id="theme-switch" style="max-width:320px">
+    <button type="button" data-theme-choice="" aria-pressed="true">System</button>
+    <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+  </div>
+</section>
+
+<section class="section">
+  {{ ui.sheet_header("Real money · 4 accounts", 373744|money, warn="KF from Sunday · sync failed 06:00",
+       chips_caption="Change in 1 month, %",
+       chips=[{"label": "Fund", "change": 1.1}, {"label": "ISK", "change": 2.0}, {"label": "KF", "change": -0.4}, {"label": "AF", "change": 0.6}]) }}
+</section>
+
+<section class="section" id="orders">
+  <div class="section-head">
+    <h2 class="heading">Waiting on you <span class="muted">oldest first</span></h2>
+    <a class="link" href="#orders">All</a>
+  </div>
+  {{ ui.order_card("SAAB-B.ST", "Saab B", "Saab B · book the fill", "KF · real · 12 filled Fri", "20h", "Book", "Book the Saab B fill of 12") }}
+  {{ ui.order_card("IVSO.ST", "Invisio", "Invisio · sell 15 of 30", "AI fund · real · over its cap", "12h", "Ticket", "Open a Montrose ticket: sell 15 Invisio", selected=True) }}
+  {{ ui.order_card("MYCR.ST", "Mycronic", "Mycronic · sell 20 of 60", "ISK · real · reached 410", "1h", "Ticket", "Open a Montrose ticket: sell 20 Mycronic") }}
+</section>
+
+<section class="section stack" aria-label="Buttons">
+  <h2 class="heading">Buttons</h2>
+  {{ ui.button("Confirm and save", "primary", block=True) }}
+  <div class="row">{{ ui.button("I placed it", "soft", grow=True) }}{{ ui.button("Not doing it", "quiet", grow=True) }}</div>
+  <div class="row">{{ ui.control("Ticket") }}{{ ui.control("Book") }}{{ ui.control("Ask about it") }}
+    <span style="margin-left:auto">{{ ui.link("All holdings", "#") }}</span></div>
+</section>
+
+<section class="section stack" aria-label="Labels">
+  <h2 class="heading">Money class and consensus</h2>
+  <div class="row">{{ ui.money_tag("real") }}{{ ui.money_tag("paper") }}{{ ui.money_tag("experiment") }}</div>
+  <p class="sub muted">AI fund · {{ ui.money_tag("real", inline=True) }} · owed 12h</p>
+  <div class="row-between"><span><b class="row-title">Sunday’s run</b> <span class="sub muted">20 Dec 21:30</span></span>{{ ui.beads(5) }}</div>
+  <div class="row-between"><span class="muted">Trim Sandvik</span>{{ ui.beads(3) }}</div>
+</section>
+
+<section class="section stack" aria-label="Controls">
+  <h2 class="heading">Tabs and choices</h2>
+  {{ ui.tabs([{"label": "Holdings · 31", "href": "#", "selected": True}, {"label": "Accounts · 4", "href": "#"}, {"label": "Activity", "href": "#"}]) }}
+  {{ ui.segmented([{"label": "Portfolio", "href": "#", "selected": True}, {"label": "Activity", "href": "#"}], "View") }}
+</section>
+
+<section class="section stack" aria-label="Insight and bars">
+  <h2 class="heading">Insight and bars</h2>
+  {{ ui.insight("Past its first target", "The plan takes a third at 410 and lets the rest ride to 460", ask_href="#") }}
+  {{ ui.bars_legend() }}
+  {{ ui.bar_wanted("Buy NOTE", 40, 25, "wanted 40 · allowed 25") }}
+  {{ ui.bar_progress("Tighter stops", 2, 8, "2 of 8 periods · too little to judge") }}
+</section>
+
+<section class="section stack" id="states" aria-label="States">
+  <h2 class="heading">States</h2>
+  <div class="card stack">
+    {{ ui.warn_box("Sync failed 06:00", "· showing Sunday · book the Saab B fill") }}
+    <div class="row">{{ ui.mono("KF", "KF", "sm") }}<span><b class="row-title">Kapitalförsäkring</b><br><span class="sub muted">142,310 SEK · {{ -0.4|change }}</span></span></div>
+  </div>
+  <div class="card dashed empty"><b>No holdings yet</b>Holdings appear here after the first sync from Montrose.</div>
+  <div class="skeleton" aria-hidden="true"></div>
+  <p class="sub muted">Showing 08:58 while it loads</p>
+</section>
+
+<section class="section stack" aria-label="Sheets and toasts">
+  <h2 class="heading">Sheet and toast</h2>
+  <div class="row">
+    {{ ui.button("Open the password sheet", "soft", attrs='data-open-sheet="kit-password"') }}
+    {{ ui.button("Show a toast", "soft", attrs='id="kit-toast"') }}
+  </div>
+  <p>{{ ui.link("A level-2 page", ui_prefix ~ "/kit/level-2") }}</p>
+</section>
+{% endblock %}
+
+{% block panel %}
+<aside class="sheet-panel stack" aria-label="Item">
+  <div class="row">{{ ui.mono("IVSO.ST", "Invisio", "lg") }}
+    <span><b class="heading">Invisio · sell 15 of 30</b><br><span class="sub muted">AI fund · {{ ui.money_tag("real", inline=True) }} · owed 12h</span></span></div>
+  <div class="card"><div class="row-between"><b class="row-title">Sunday’s run</b>{{ ui.beads(5) }}</div>
+    <p class="sub muted" style="margin-top:4px">5 of 5 agree · confidence 78 % · “Trim back under the cap; the thesis holds, the size doesn’t.”</p></div>
+  {{ ui.ticket_bar("#", "≈ 4,446 SEK", "Sell 15") }}
+  <div class="row">{{ ui.button("I placed it", "soft", grow=True) }}{{ ui.button("Not doing it", "soft", grow=True) }}</div>
+</aside>
+{% endblock %}
+
+{% block sheets %}
+{% call ui.bottom_sheet("kit-password", "Confirm it’s you") %}
+  <p class="sub muted" style="margin-top:4px">You’re changing a plan by hand</p>
+  <div class="card row" style="margin-top:14px">{{ ui.mono("MYCR.ST", "Mycronic", "sm") }}<span><b class="row-title">Mycronic · ISK</b><br><span class="sub muted">Floor 330 → 360</span></span></div>
+  <label class="field-label" for="kit-pw">Password</label>
+  <input class="field" id="kit-pw" type="password" autocomplete="off">
+  <div class="stack" style="margin-top:14px">
+    {{ ui.button("Confirm and save", "primary", block=True, tall=True, attrs="data-close-sheet") }}
+    {{ ui.button("Cancel", "plain", block=True, attrs="data-close-sheet") }}
+  </div>
+  <p class="sub muted" style="margin-top:8px">Asked for plan edits by hand, the AI’s mandate, promoting paper to real, and account or invite changes.</p>
+{% endcall %}
+{% endblock %}
+
+{% block scripts %}<script src="{{ asset('ui/kit.js') }}" defer></script>{% endblock %}

@@ -1,0 +1,1 @@
+After bookkeeping (I placed it, Book, Not doing it): a dark toast above the nav with what happened and Undo for 8 seconds; the item stays in Activity with Undo after that. No password for bookkeeping.

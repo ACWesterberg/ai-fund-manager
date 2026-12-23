@@ -1,0 +1,41 @@
+{# A main page: band with menu, account switcher and Ask; a title and a meta line;
+   the sheet; the floating nav on a phone and the left rail on desktop. #}
+{% extends "ui/base.html" %}
+{% from "ui/_icons.html" import icon %}
+{% block app_class %}has-nav{% endblock %}
+
+{% block rail %}
+<nav class="rail" aria-label="Main">
+  <div class="rail-name">AI Fund Manager</div>
+  {% for key, label, path, icon_name in ui_nav %}
+  <a href="{{ ui_prefix }}{{ path }}"{% if key == active %} aria-current="page"{% endif %}>{{ icon(icon_name) }} {{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
+
+{% block band %}
+<div class="band-main">
+  <div class="band-bar">
+    <a class="icon-button band-menu" href="{{ ui_prefix }}/more" aria-label="Menu">{{ icon("grid") }}</a>
+    {# The account filter arrives with Today (slice 2) and Ask with slice 6; until
+       then they are shown in place but cannot be pressed. #}
+    <button class="switcher" type="button" disabled>All accounts {{ icon("chevron-down", 16) }}</button>
+    <span class="band-side">{% block meta_side %}{{ self.meta() }}{% endblock %}</span>
+    <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
+  </div>
+  <div class="band-head">
+    <h1 class="title">{{ title }}</h1>
+    <span class="band-meta">{% block meta %}{% endblock %}</span>
+  </div>
+</div>
+{% block band_extra %}{% endblock %}
+{% endblock %}
+
+{% block nav %}
+<nav class="floating-nav" aria-label="Main">
+  {% for key, label, path, icon_name in ui_nav %}
+  {% if key == active %}<a href="{{ ui_prefix }}{{ path }}" aria-current="page">{{ icon(icon_name) }}{{ label }}</a>
+  {% else %}<a href="{{ ui_prefix }}{{ path }}" aria-label="{{ label }}">{{ icon(icon_name) }}</a>{% endif %}
+  {% endfor %}
+</nav>
+{% endblock %}

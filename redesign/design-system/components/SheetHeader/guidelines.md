@@ -1,0 +1,1 @@
+The top of the sheet (was SummaryRow): a heading, the real-money figure in `figure`, a `warn` line when any account in the total is stale, a period select (Segmented), the unit once ("Change in 1 month, %") and one chip per account with an arrow and a number. The chips replace per-account chart lines; the chart under them has one line.

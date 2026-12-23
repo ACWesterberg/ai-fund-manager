@@ -1,0 +1,25 @@
+<!-- @dsCard group="Today" height=250 subtitle="Something waiting on you, with its own action" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:var(--sheet);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.wrap{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:390px;box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m{color:var(--ink-muted)}.sub{font-size:12px;line-height:16px}
+.mg{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;flex:none;border-radius:50%}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--radius-card)}
+.ctl{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:var(--radius-tag);background:var(--control);color:var(--on-control);font-weight:600;font-size:12px;border:0;font-family:inherit}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:var(--radius-control);font-weight:600;font-size:14px;border:0;font-family:inherit;flex:1}
+.oc{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;margin-top:10px}.ocl{flex:1;display:flex;gap:12px;align-items:center;min-height:44px;min-width:0}.t{display:flex;flex-direction:column}.t b{font-weight:600}.age{font-size:12px;font-weight:600;color:var(--ink-muted)}.ob{height:44px;min-width:72px;padding:0 14px;border-radius:12px;border:0;background:var(--control);color:var(--on-control);font:600 13px var(--font-sans)}
+</style>
+</head>
+<body>
+<div class="wrap" style="gap:0"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:16px;font-weight:600">Waiting on you <span class="m sub" style="font-weight:400">oldest first</span></span><a href="#" style="color:var(--link);font-weight:600;min-height:44px;display:flex;align-items:center">All</a></div>
+<div class="card oc"><a class="ocl" href="#"><span class="mg" style="width:40px;height:40px;background:var(--monogram-3);font-size:13px">SA</span><span class="t"><b>Saab B · book the fill</b><span class="m sub">KF · real · 12 filled Fri</span></span></a><span class="age">20h</span><button class="ob" aria-label="Book the Saab B fill of 12">Book</button></div>
+<div class="card oc"><a class="ocl" href="#"><span class="mg" style="width:40px;height:40px;background:var(--monogram-1);font-size:13px">IN</span><span class="t"><b>Invisio · sell 15 of 30</b><span class="m sub">AI fund · real · over its cap</span></span></a><span class="age">12h</span><button class="ob" aria-label="Open a Montrose ticket: sell 15 Invisio">Ticket</button></div></div>
+</body>
+</html>

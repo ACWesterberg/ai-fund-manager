@@ -1,0 +1,23 @@
+<!-- @dsCard group="Feedback" height=100 subtitle="Confirmation with Undo" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:var(--sheet);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.wrap{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:390px;box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m{color:var(--ink-muted)}.sub{font-size:12px;line-height:16px}
+.mg{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;flex:none;border-radius:50%}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--radius-card)}
+.ctl{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:var(--radius-tag);background:var(--control);color:var(--on-control);font-weight:600;font-size:12px;border:0;font-family:inherit}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:var(--radius-control);font-weight:600;font-size:14px;border:0;font-family:inherit;flex:1}
+.toast{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 16px;border-radius:var(--radius-control);background:var(--tile);color:var(--on-tile)}
+</style>
+</head>
+<body>
+<div class="wrap" style="background:var(--band)"><div class="toast" role="status"><span style="flex:1">Saab B fill booked · 12 shares</span><button class="ctl" style="background:var(--nav-button);color:var(--on-tile)">Undo</button></div></div>
+</body>
+</html>

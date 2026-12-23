@@ -1,0 +1,117 @@
+/* AI Fund Manager design system — generated from tokens.json */
+:root, [data-theme="light"] {
+  --band: #dde6f2;
+  --sheet: #ffffff;
+  --card: #fbfdfd;
+  --line: #e3e8ea;
+  --line-strong: #7c8696;
+  --ink: #111417;
+  --ink-muted: #4f5a6b;
+  --ink-faint: #6a757e;
+  --tile: #15191c;
+  --on-tile: #ffffff;
+  --on-tile-muted: #aeb7bd;
+  --tile-label: #a9c1ff;
+  --accent: #2f5fe0;
+  --on-accent: #ffffff;
+  --link: #2448b3;
+  --soft: #f1f4f5;
+  --control: #15191c;
+  --on-control: #ffffff;
+  --nav: #15191c;
+  --nav-button: #2a2f33;
+  --on-nav: #c9d0d4;
+  --nav-active: #15191c;
+  --chip-dark: #15191c;
+  --insight: #e6edfc;
+  --on-insight: #2448b3;
+  --field: #f4f6f9;
+  --track: #e9edf3;
+  --hatch: #c7cfdb;
+  --warn: #9a5b00;
+  --warn-soft: #fbf1e2;
+  --scrim: rgba(10,16,28,0.45);
+  --monogram-1: #5b6b8c;
+  --monogram-2: #7a5f8f;
+  --monogram-3: #577564;
+  --monogram-4: #7d6a52;
+  --chart-1: #1f6fe0;
+  --chart-2: #118f83;
+  --chart-3: #b26b00;
+  --chart-baseline: #6a757e;
+  --chart-grid: #e8edef;
+  --shadow-nav: 0 8px 24px rgba(10,16,28,0.18);
+}
+[data-theme="dark"] {
+  --band: #121a2a;
+  --sheet: #0f1219;
+  --card: #0f1219;
+  --line: #232a38;
+  --line-strong: #6b768a;
+  --ink: #eef2f3;
+  --ink-muted: #a3aeb5;
+  --ink-faint: #9aa5ad;
+  --tile: #2a3349;
+  --on-tile: #eef2f3;
+  --on-tile-muted: #a3aeb5;
+  --tile-label: #a9c1ff;
+  --accent: #8fb0ff;
+  --on-accent: #0b1220;
+  --link: #a9c1ff;
+  --soft: #1c2230;
+  --control: #eef2f3;
+  --on-control: #0f1219;
+  --nav: #1c2230;
+  --nav-button: #262d3b;
+  --on-nav: #b5bfc5;
+  --nav-active: #0f1219;
+  --chip-dark: #0b0d0e;
+  --insight: #18223a;
+  --on-insight: #a9c1ff;
+  --field: #161b26;
+  --track: #1c2230;
+  --hatch: #3a4356;
+  --warn: #e9b25a;
+  --warn-soft: #2a2114;
+  --scrim: rgba(0,0,0,0.55);
+  --monogram-1: #5b6b8c;
+  --monogram-2: #7a5f8f;
+  --monogram-3: #577564;
+  --monogram-4: #7d6a52;
+  --chart-1: #338ced;
+  --chart-2: #2bb3a7;
+  --chart-3: #c98a2a;
+  --chart-baseline: #9aa5ad;
+  --chart-grid: #22292d;
+  --shadow-nav: 0 8px 24px rgba(0,0,0,0.45);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --radius-tag: 10px;
+  --radius-control: 14px;
+  --radius-card: 18px;
+  --radius-nav: 20px;
+  --radius-sheet: 32px;
+  --radius-pill: 999px;
+  --touch-target: 44px;
+  --monogram: 40px;
+  --nav-height: 56px;
+  --bar-height: 64px;
+  --font-sans: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}
+.title { font-family: var(--font-sans); font-size: 28px; line-height: 34px; font-weight: 600; }
+.figure-xl { font-family: var(--font-sans); font-size: 30px; line-height: 36px; font-weight: 600; }
+.figure { font-family: var(--font-sans); font-size: 24px; line-height: 30px; font-weight: 600; }
+.bar { font-family: var(--font-sans); font-size: 17px; line-height: 22px; font-weight: 600; }
+.heading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.row-title { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 600; }
+.body { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 400; }
+.button { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 600; }
+.sub { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; }
+.chip { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; }
+.chart-label { font-family: var(--font-sans); font-size: 10px; line-height: 12px; font-weight: 400; }

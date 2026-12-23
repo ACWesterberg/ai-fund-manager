@@ -1,0 +1,11 @@
+{% extends "ui/main.html" %}
+{% from "ui/_macros.html" import link %}
+{% block content %}
+<section class="section">
+  <div class="card dashed empty">
+    <b>Not built yet</b>
+    {{ page.what }} This page of the new interface comes in a later step.
+    <div>{{ link("Open " ~ page.old_label, page.old_path) }}</div>
+  </div>
+</section>
+{% endblock %}

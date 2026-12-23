@@ -1,0 +1,1 @@
+A period select (1D · 1W · 1M · 3M · All, opens a menu) as a small `soft` button with a chevron; a two- or three-way segmented control with the selected part in `tile` / `on-tile`. The row is the 44px target.

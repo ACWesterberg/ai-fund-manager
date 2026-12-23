@@ -1,0 +1,12 @@
+{# A level-2 page (holding, book, run, plan editor): band with back, a centred
+   title and Ask; no nav. Pass `back` (a path) and `title`. #}
+{% extends "ui/base.html" %}
+{% from "ui/_icons.html" import icon %}
+{% block band %}
+<div class="band-bar">
+  <a class="icon-button" href="{{ back }}" aria-label="Back">{{ icon("back") }}</a>
+  <h1 class="title-centre">{{ title }}</h1>
+  <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
+</div>
+{% block band_extra %}{% endblock %}
+{% endblock %}

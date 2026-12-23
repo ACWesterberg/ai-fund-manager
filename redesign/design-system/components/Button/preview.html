@@ -1,0 +1,24 @@
+<!-- @dsCard group="Actions" height=190 subtitle="Primary, soft, quiet, small control, link" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:var(--sheet);color:var(--ink);font-family:var(--font-sans);font-size:14px;line-height:20px;font-variant-numeric:tabular-nums}
+.wrap{padding:16px;display:flex;flex-direction:column;gap:12px;max-width:390px;box-sizing:border-box}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.m{color:var(--ink-muted)}.sub{font-size:12px;line-height:16px}
+.mg{display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;flex:none;border-radius:50%}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--radius-card)}
+.ctl{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 12px;border-radius:var(--radius-tag);background:var(--control);color:var(--on-control);font-weight:600;font-size:12px;border:0;font-family:inherit}
+.btn{display:flex;align-items:center;justify-content:center;height:44px;border-radius:var(--radius-control);font-weight:600;font-size:14px;border:0;font-family:inherit;flex:1}
+.p{background:var(--accent);color:var(--on-accent)}.s{background:var(--soft);color:var(--ink)}.q{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line-strong)}
+</style>
+</head>
+<body>
+<div class="wrap"><button class="btn p">Confirm and save</button><div style="display:flex;gap:8px"><button class="btn s">I placed it</button><button class="btn q">Not doing it</button></div>
+<div style="display:flex;gap:8px;align-items:center"><button class="ctl">Ticket</button><button class="ctl">Book</button><button class="ctl">Ask about it</button><a href="#" style="margin-left:auto;color:var(--link);font-weight:600;min-height:44px;display:flex;align-items:center">All holdings <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></div></div>
+</body>
+</html>

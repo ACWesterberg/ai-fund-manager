@@ -37,6 +37,12 @@ def deployment(tmp_path):
         "uv": 'echo install >> "$FUND_DIR/data/events"\ntest ! -f "$FUND_DIR/fail-install"',
         "sudo": 'echo restart >> "$FUND_DIR/data/events"\ntest ! -f "$FUND_DIR/fail-restart"',
         "systemctl": 'test ! -f "$FUND_DIR/fail-health"',
+        # These tests cover the Pi's path. Without a stand-in, on a Mac deploy.sh
+        # took its launchd path and called the real launchctl on the fund's own
+        # agents (com.fundmgr.bot, .web, .global-web): the tests failed while no
+        # agents were loaded, and would restart the live services once they are.
+        "uname": "echo Linux",
+        "launchctl": 'echo "real launchctl reached: $*" >> "$FUND_DIR/data/events"\nexit 1',
     }
     for name, body in scripts.items():
         path = binaries / name
@@ -72,6 +78,17 @@ def test_same_revision_retries_until_success(deployment, failure):
     events = (repo / "data/events").read_text()
     run("bash", str(repo / "deploy/deploy.sh"), env=env)
     assert (repo / "data/events").read_text() == events
+
+
+def test_no_test_reaches_the_hosts_own_services(deployment):
+    """The stand-ins come first on PATH, so a deploy in these tests cannot touch
+    the machine it runs on, whichever system that is."""
+    repo, env = deployment
+    for tool in ("uname", "launchctl", "systemctl", "sudo"):
+        found = run("bash", "-c", f"command -v {tool}", env=env).stdout.strip()
+        assert Path(found).parent == Path(env["PATH"].split(":")[0]), tool
+    run("bash", str(repo / "deploy/deploy.sh"), env=env)
+    assert "launchctl" not in (repo / "data/events").read_text()
 
 
 def test_busy_fund_aborts_before_installing(deployment):

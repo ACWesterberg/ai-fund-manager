@@ -8,7 +8,7 @@
 <nav class="rail" aria-label="Main">
   <div class="rail-name">AI Fund Manager</div>
   {% for key, label, path, icon_name in ui_nav %}
-  <a href="{{ ui_prefix }}{{ path }}"{% if key == active %} aria-current="page"{% endif %}>{{ icon(icon_name) }} {{ label }}</a>
+  <a href="{{ ui_prefix }}{{ path }}"{% if key == active %} aria-current="page"{% endif %}>{{ icon(icon_name) }} {{ label }}{% if key == "today" and nav_count %} · {{ nav_count }}{% endif %}</a>
   {% endfor %}
 </nav>
 {% endblock %}
@@ -17,9 +17,9 @@
 <div class="band-main">
   <div class="band-bar">
     <a class="icon-button band-menu" href="{{ ui_prefix }}/more" aria-label="Menu">{{ icon("grid") }}</a>
-    {# The account filter arrives with Today (slice 2) and Ask with slice 6; until
-       then they are shown in place but cannot be pressed. #}
-    <button class="switcher" type="button" disabled>All accounts {{ icon("chevron-down", 16) }}</button>
+    {# Today fills the switcher in; on a page whose slice is not built yet it is shown
+       in place but cannot be pressed. Ask arrives with slice 6. #}
+    {% block switcher %}<button class="switcher" type="button" disabled>All accounts {{ icon("chevron-down", 16) }}</button>{% endblock %}
     <span class="band-side">{% block meta_side %}{{ self.meta() }}{% endblock %}</span>
     <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
   </div>

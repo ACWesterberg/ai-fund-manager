@@ -1,0 +1,79 @@
+{# One item, opened. Rendered twice: in the right panel on a wide screen, and in a
+   bottom sheet below that. `uid` keeps the ids apart. Everything works as a form. #}
+{% from "ui/_icons.html" import icon %}
+{% from "ui/_chart.html" import line_chart %}
+{% import "ui/_macros.html" as ui with context %}
+
+{% macro act(s, a, view, grow=True) -%}
+{%- if a.reason %}
+<details class="decline">
+  <summary class="btn {{ a.variant }} block">{{ a.label }}</summary>
+  <form method="post" action="{{ action_url(s.id, a.action) }}">
+    {{ hidden(view) }}
+    <label class="field-label">Why, if you want to remember it
+      <input class="field" name="reason" maxlength="200" autocomplete="off"></label>
+    <button class="btn soft block" type="submit">{{ a.label }}</button>
+  </form>
+</details>
+{%- else %}
+<form class="{{ 'grow' if grow else '' }}" method="post" action="{{ action_url(s.id, a.action) }}">
+  {{ hidden(view) }}<button class="btn {{ a.variant }} block{{ ' tall' if a.variant == 'primary' else '' }}" type="submit">{{ a.label }}</button>
+</form>
+{%- endif %}
+{%- endmacro %}
+
+{% macro hidden(view) -%}
+<input type="hidden" name="period" value="{{ view.period }}"><input type="hidden" name="account" value="{{ view.account }}">
+{%- endmacro %}
+
+{% macro item_sheet(s, view, uid, closable=False) -%}
+<div class="item-head">
+  {% if s.failure or not s.ticker %}<span class="failure-icon{{ '' if s.failure else ' calm' }}">{{ icon("warn" if s.failure else "clock") }}</span>
+  {% else %}{{ ui.mono(s.ticker, s.name, "lg") }}{% endif %}
+  <div class="item-head-text">
+    <h2 class="sheet-title" id="{{ uid }}-title"{% if closable %} tabindex="-1" autofocus{% endif %}>{{ s.title }}</h2>
+    {% if s.sub %}<p class="sub muted">{{ s.sub }}</p>{% endif %}
+  </div>
+  {% if closable %}<a class="icon-button soft" href="{{ today_url(view) }}" data-close-item aria-label="Close">{{ icon("close") }}</a>{% endif %}
+</div>
+{% if s.warn %}{{ ui.warn_box(s.warn.first, s.warn.rest) }}{% endif %}
+{% if s.waiting %}<div class="card"><b class="row-title">{{ s.waiting.title }}</b><p class="muted">{{ s.waiting.text }}</p></div>{% endif %}
+{% if s.text %}<p>{{ s.text }}</p>{% endif %}
+{% if s.facts %}<dl class="card facts">{% for k, v in s.facts %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if s.why %}
+<section class="card item-card" aria-label="Why">
+  <div class="row-between"><h3 class="row-title">Why</h3><span class="sub muted">{{ s.why.right }}</span></div>
+  <div class="figure">{{ s.why.figure }}</div>
+  <p>{{ s.why.line }}</p>
+  {% if s.why.chart %}{{ line_chart(s.why.chart, uid ~ "-price", small=True) }}{% endif %}
+  {% for n in s.why.notes %}<p class="sub muted">{{ n }}</p>{% endfor %}
+</section>
+{% endif %}
+{% if s.run and s.run.quote %}
+<section class="card item-card" aria-label="{{ s.run.title }}">
+  <div class="row-between">
+    <h3 class="row-title">{{ s.run.title }}{% if s.run.when %} <span class="sub muted">{{ s.run.when }}</span>{% endif %}</h3>
+    {% if s.run.total %}{{ ui.beads(s.run.agreed, s.run.total, "runs") }}{% endif %}
+  </div>
+  {% if s.run.line %}<p class="sub muted">{{ s.run.line }}</p>{% endif %}
+  <blockquote>{{ s.run.quote }}</blockquote>
+  <p class="sub muted">Written by the model</p>
+</section>
+{% endif %}
+{% if s.headlines %}
+<section class="card item-card" aria-label="News since the plan"><h3 class="row-title">News since the plan</h3>
+  <ul class="headlines">{% for h in s.headlines %}<li>{{ h }}</li>{% endfor %}</ul></section>
+{% endif %}
+{% if s.order_text %}
+<div class="card item-card"><h3 class="row-title">The order</h3><p class="selectable">{{ s.order_text }}</p>
+  {% if s.order_note %}<p class="sub muted">{{ s.order_note }}</p>{% endif %}</div>
+{% endif %}
+{% if s.ticket or s.primary or s.buttons or s.link %}
+<div class="item-actions">
+  {% if s.ticket %}{{ ui.ticket_bar(s.ticket.url, s.ticket.small, s.ticket.order) }}{% endif %}
+  {% if s.primary %}{{ act(s, s.primary, view, False) }}{% endif %}
+  {% if s.buttons %}<div class="action-row">{% for a in s.buttons %}{{ act(s, a, view) }}{% endfor %}</div>{% endif %}
+  {% if s.link %}{{ ui.link(s.link.label, s.link.href) }}{% endif %}
+</div>
+{% endif %}
+{%- endmacro %}

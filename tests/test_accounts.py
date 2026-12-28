@@ -678,7 +678,7 @@ def test_an_unpriced_holding_blocks_every_size(paper_dir, mock_market, sent, mon
     _fake_llm(monkeypatch, [_plan("AAPL", stance="trim", suggested_weight_pct=40),
                             _plan("VOLV-B.ST")])
     real = paper.sek_prices_for
-    monkeypatch.setattr(paper, "sek_prices_for", lambda store, tickers, cmap, native: {
+    monkeypatch.setattr(paper, "sek_prices_for", lambda store, tickers, cmap, native, cached_only=False: {
         t: v for t, v in real(store, tickers, cmap, native).items() if t != "VOLV-B.ST"})
     out = {p["ticker"]: p for p in account_plan.write_plans(slug)}
     assert "VOLV-B.ST" in out["AAPL"]["trade"]["problem"]
@@ -1043,3 +1043,30 @@ def test_calendars_for_holdings_outside_the_universe():
     assert minutes_open("XSTO", datetime(2026, 12, 21, 8, 25, tzinfo=timezone.utc)) == 25     # 09:25 CET
     assert minutes_open("XNYS", datetime(2026, 12, 21, 14, 40, tzinfo=timezone.utc)) == 10
     assert minutes_open("XSTO", datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)) == 0       # Christmas Eve
+
+
+# ── Why the last sync failed ──────────────────────────────────────────────────
+
+def test_a_sync_failure_is_noted_and_cleared_by_a_good_sync(paper_dir, mock_market, sent, no_plans):
+    slug = _account()
+    accounts._note_sync_error(slug, "x" * 500)
+    _meta, store = paper.open_portfolio(slug)
+    noted = json.loads(store.get_meta(accounts.SYNC_ERROR_KEY))
+    assert len(noted["reason"]) == 200 and noted["login"] is False and noted["at"]
+    accounts.sync_account(slug, json.dumps(SNAPSHOT), notify=False)
+    assert store.get_meta(accounts.SYNC_ERROR_KEY) is None
+
+
+def test_a_lost_login_is_noted_on_every_linked_account(paper_dir, mock_market, sent, monkeypatch):
+    from fundmgr.broker import montrose
+    slug = _account()
+    other, _log = accounts.create_account("Utländska aktier", json.dumps(SNAPSHOT))
+    linked = [{"slug": s, "name": s} for s in (slug, other)]
+    monkeypatch.setattr(accounts, "linked_accounts", lambda: linked)
+
+    def refuse(*a, **kw):
+        raise montrose.LoginRequired("no token")
+    monkeypatch.setattr(accounts, "sync_account", refuse)
+    accounts.sync_all(notify=False)
+    for s in (slug, other):
+        assert json.loads(paper.open_portfolio(s)[1].get_meta(accounts.SYNC_ERROR_KEY))["login"]

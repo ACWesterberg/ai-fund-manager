@@ -16,7 +16,7 @@ Design notes:
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -54,6 +54,26 @@ def rate_to_sek(currency: str, store: "Store | None" = None) -> float | None:
     except ImportError:
         return _local_rate_to_sek(cur, store)
     return get_fx_rate(cur, "SEK")
+
+
+def cached_rate_to_sek(currency: str, max_age_days: int = 7) -> float | None:
+    """The newest rate already on disk, never fetched. For pages: opening one
+    must not wait on Yahoo. None when nothing recent enough is cached."""
+    cur = (currency or "SEK").upper()
+    if cur == "SEK":
+        return 1.0
+    try:
+        from financedata.cache import get_cache
+        cache = get_cache()
+        today = datetime.utcnow().date()
+        for back in range(max_age_days + 1):
+            day = (today - timedelta(days=back)).isoformat()
+            rate = cache.get_fx_rate(f"{cur}SEK", day, spot=False)
+            if rate:
+                return float(rate)
+    except Exception:
+        return None
+    return None
 
 
 def _local_rate_to_sek(cur: str, store: "Store | None" = None) -> float | None:

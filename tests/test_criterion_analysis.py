@@ -188,7 +188,7 @@ def _hold(store, ticker="VIT-B.ST", shares=100, cost=300.0):
 @pytest.fixture
 def sek_only(monkeypatch):
     monkeypatch.setattr(paper, "sek_prices_for",
-                        lambda store, tickers, currency_map, native: dict(native))
+                        lambda store, tickers, currency_map, native, cached_only=False: dict(native))
 
 
 def test_current_metric_converts_fractions_to_percent(store):

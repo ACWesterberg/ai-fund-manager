@@ -1,0 +1,26 @@
+{# One series as an area chart, from ui_charts.line_chart(). The plot stretches with
+   the page, so everything with text or a round shape is HTML placed over the SVG. #}
+{% macro line_chart(c, uid, small=False) -%}
+<figure class="chart{{ ' small' if small else '' }}{{ ' gutter' if c.grid else '' }}">
+  <div class="chart-plot" data-points='{{ c.points|tojson }}' data-value-label="{{ c.value_label }}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="{{ c.label }}">
+      <defs><linearGradient id="fill-{{ uid }}" x1="0" y1="0" x2="0" y2="1">
+        <stop class="chart-stop-top" offset="0"/><stop class="chart-stop-end" offset="1"/>
+      </linearGradient></defs>
+      {% for g in c.grid %}<line class="chart-grid{{ ' zero' if g.zero else '' }}" x1="0" x2="100" y1="{{ g.y }}" y2="{{ g.y }}"/>{% endfor %}
+      <path d="{{ c.area }}" fill="url(#fill-{{ uid }})"/>
+      {% for l in c.lines %}<line class="chart-level" x1="0" x2="100" y1="{{ l.y }}" y2="{{ l.y }}"/>{% endfor %}
+      <path class="chart-line" d="{{ c.path }}"/>
+    </svg>
+    {% for g in c.grid %}<span class="chart-label chart-tick" style="top:{{ g.y }}%" aria-hidden="true">{{ g.label }}</span>{% endfor %}
+    {% for l in c.lines %}<span class="chart-label chart-level-label{{ ' below' if l.y > 80 else '' }}" style="top:{{ l.y }}%">{{ l.label }}</span>{% endfor %}
+    <i class="chart-end" style="left:{{ c.end.x }}%;top:{{ c.end.y }}%"></i>
+  </div>
+  <div class="chart-axis chart-label" aria-hidden="true">{% for a in c.axis %}<span>{{ a.label }}</span>{% endfor %}</div>
+  <div class="visually-hidden"><table>
+    <caption>{{ c.label }}</caption>
+    <tr><th scope="col">Date</th><th scope="col">{{ c.value_label }}</th></tr>
+    {% for day, value in c.table %}<tr><td>{{ day }}</td><td>{{ value }}</td></tr>{% endfor %}
+  </table></div>
+</figure>
+{%- endmacro %}

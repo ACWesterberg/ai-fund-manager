@@ -588,25 +588,27 @@ def detect_currency(ticker: str) -> str:
     return "USD"
 
 
-def to_sek_price(native_price: float, currency: str, store: Store | None = None) -> float | None:
+def to_sek_price(native_price: float, currency: str, store: Store | None = None,
+                 cached_only: bool = False) -> float | None:
     """Native quote → SEK. Handles LSE pence (GBp). None when no FX rate."""
-    from fundmgr.data.fx import rate_to_sek
+    from fundmgr.data.fx import cached_rate_to_sek, rate_to_sek
     cur = currency or "USD"
-    if cur in ("GBp", "GBX"):  # London quotes in pence
-        rate = rate_to_sek("GBP", store)
+    pence = cur in ("GBp", "GBX")  # London quotes in pence
+    code = "GBP" if pence else cur.upper()
+    rate = cached_rate_to_sek(code) if cached_only else rate_to_sek(code, store)
+    if pence:
         return native_price / 100.0 * rate if rate else None
-    rate = rate_to_sek(cur.upper(), store)
     return native_price * rate if rate else None
 
 
 def sek_prices_for(store: Store, tickers: list[str], currency_map: dict[str, str],
-                   native: dict[str, float]) -> dict[str, float]:
+                   native: dict[str, float], cached_only: bool = False) -> dict[str, float]:
     out = {}
     for t in tickers:
         p = native.get(t)
         if p is None:
             continue
-        sek = to_sek_price(p, currency_map.get(t, "USD"), store)
+        sek = to_sek_price(p, currency_map.get(t, "USD"), store, cached_only)
         if sek is not None:
             out[t] = sek
     return out

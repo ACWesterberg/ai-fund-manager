@@ -5,17 +5,32 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
-from fundmgr.web import ui
+from fundmgr import paper
+from fundmgr.broker import montrose
+from fundmgr.state.store import Store
+from fundmgr.web import today, ui
 from fundmgr.web.auth import protect_dashboard
 
 ROOT = Path(__file__).resolve().parent.parent
 MAIN_PATHS = ["/ui/", "/ui/portfolio", "/ui/evidence", "/ui/lab", "/ui/more"]
+
+
+@pytest.fixture(autouse=True)
+def empty_books(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Today reads real stores; here it gets a fresh install."""
+    cfg = SimpleNamespace(universe_path=tmp_path / "universe.csv", paused=False,
+                          montrose=SimpleNamespace(account_name="", import_from=None, lookback_days=60))
+    store = Store(tmp_path / "fund.db")
+    monkeypatch.setattr(today, "deps", lambda: (cfg, store))
+    monkeypatch.setattr(paper, "PAPER_DIR", tmp_path / "paper")
+    monkeypatch.setattr(montrose, "DATA_DIR", tmp_path)
 
 
 def client(headers: dict[str, str] | None = None) -> TestClient:

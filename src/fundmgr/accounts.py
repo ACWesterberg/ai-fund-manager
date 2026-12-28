@@ -504,6 +504,7 @@ def sync_account(slug: str, snapshot=None, *, notify: bool = True,
             warnings.append(f"price history refresh failed: {e}")
         _snapshot_nav(store, market)
     store.set_meta(LAST_SYNC_KEY, now.isoformat(timespec="seconds"))
+    store.delete_meta(SYNC_ERROR_KEY)
 
     opened = [c["ticker"] for c in changes if c["kind"] == "opened"]
     # A name bought off an ideas run already has the plan it was suggested
@@ -852,6 +853,19 @@ def linked_accounts() -> list[dict]:
 
 
 _LOGIN_NAG_KEY = "account_login_nag"
+# Why the last sync failed, as {at, reason, login}. Absent after a good one. The
+# log line a failure used to leave is on the machine's disk; Today shows this.
+SYNC_ERROR_KEY = "account_last_sync_error"
+
+
+def _note_sync_error(slug: str, reason: str, login: bool = False) -> None:
+    try:
+        _m, store = paper.open_portfolio(slug)
+        store.set_meta(SYNC_ERROR_KEY, json.dumps(
+            {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             "reason": reason[:200], "login": login}, ensure_ascii=False))
+    except Exception:
+        pass
 
 
 def sync_all(*, notify: bool = True) -> list[str]:
@@ -873,7 +887,11 @@ def sync_all(*, notify: bool = True) -> list[str]:
                 send_telegram(f"🔐 Montrose login needed to watch {_esc(meta['name'])}: "
                               f"{_esc(e)}\nSend /montrose_login.")
             log.append(f"⚠ {meta['name']}: Montrose login needed")
+            # One login serves every account, and the loop stops here.
+            for m in linked_accounts():
+                _note_sync_error(m["slug"], "Montrose login needed", login=True)
             break
         except Exception as e:
             log.append(f"⚠ {meta['name']}: {e}")
+            _note_sync_error(meta["slug"], str(e) or type(e).__name__)
     return log or ["No accounts are linked to Montrose."]

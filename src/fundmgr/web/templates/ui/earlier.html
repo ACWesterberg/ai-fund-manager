@@ -1,0 +1,21 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow">
+{% if view.earlier %}
+<p class="sub muted">Closed in the last 7 days, newest first</p>
+<div class="group">
+  {% for c in view.earlier %}
+  <div class="card order-card">
+    <div class="order-link">{% if c.ticker %}{{ ui.mono(c.ticker, c.name) }}{% endif %}
+      <span class="order-text"><b>{{ c.title }}</b><span class="sub">{{ c.sub }} · {{ when(c.at) }}</span></span></div>
+    {% if c.can_undo %}<form method="post" action="{{ action_url(c.id, 'undo') }}">
+      <input type="hidden" name="back" value="earlier">
+      <button class="order-button soft" type="submit" aria-label="Undo: {{ c.title }}">Undo</button></form>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}{{ ui.empty("Nothing closed this week", "Orders you book, skip or decline are listed here for 7 days.") }}{% endif %}
+</div>
+{% endblock %}
+{% block toast %}{% if done %}<div class="toast" role="status" data-served-toast><span>{{ done.text }}</span></div>{% endif %}{% endblock %}

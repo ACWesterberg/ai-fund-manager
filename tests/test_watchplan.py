@@ -41,7 +41,7 @@ def _price(store, ticker, close):
 def sek_only(monkeypatch):
     """Treat every price as already-SEK so kill maths is exact in tests."""
     monkeypatch.setattr(paper, "sek_prices_for",
-                        lambda store, tickers, currency_map, native: dict(native))
+                        lambda store, tickers, currency_map, native, cached_only=False: dict(native))
 
 
 # ── Horizon parsing ───────────────────────────────────────────────────────────
@@ -460,7 +460,7 @@ def test_track_portfolio_runs_the_new_watches(tmp_path, monkeypatch, no_telegram
     monkeypatch.setattr(paper, "PAPER_DIR", tmp_path / "paper")
     monkeypatch.setattr(paper, "detect_currency", lambda t: "SEK")
     monkeypatch.setattr(paper, "sek_prices_for",
-                        lambda store, tickers, currency_map, native: dict(native))
+                        lambda store, tickers, currency_map, native, cached_only=False: dict(native))
     monkeypatch.setattr(paper, "_cache_price_history", lambda store, tickers, **kw: None)
     monkeypatch.setattr(paper, "_search_symbol", lambda name: None)
     import fundmgr.data.benchmark as benchmark

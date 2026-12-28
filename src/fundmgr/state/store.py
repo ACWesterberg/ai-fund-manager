@@ -581,6 +581,13 @@ class Store:
             self._claim_broker_row(conn, broker_id, category, trade_date, "skipped",
                                    amount_sek, detail)
 
+    def unskip_broker_row(self, broker_id: int) -> bool:
+        """Take back a skip, so the row is offered again. A booked row stays."""
+        with self._conn() as conn:
+            cur = conn.execute("DELETE FROM broker_imports WHERE broker_id = ? "
+                               "AND status = 'skipped'", (broker_id,))
+            return cur.rowcount > 0
+
     def get_cash_flows(self) -> list[dict]:
         """Every deposit (+) and withdrawal (-), oldest first."""
         with self._conn() as conn:
@@ -652,6 +659,17 @@ class Store:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, value),
             )
+
+    def delete_meta(self, key: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM app_meta WHERE key = ?", (key,))
+
+    def list_meta(self, prefix: str) -> dict[str, str]:
+        """Every flag whose key starts with `prefix`, keyed by the rest of it."""
+        with self._conn() as conn:
+            rows = conn.execute("SELECT key, value FROM app_meta WHERE substr(key, 1, ?) = ?",
+                                (len(prefix), prefix)).fetchall()
+        return {r["key"][len(prefix):]: r["value"] for r in rows}
 
     def count_recommendations(self) -> int:
         with self._conn() as conn:
@@ -1522,6 +1540,21 @@ class Store:
                 "WHERE review_id = ? AND status = 'open'",
                 (status, datetime.utcnow().isoformat(), review_id),
             )
+            return cur.rowcount > 0
+
+    def get_review(self, review_id: str) -> dict | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM position_reviews WHERE review_id = ?",
+                               (review_id,)).fetchone()
+        return self._review_row(row) if row else None
+
+    def reopen_review(self, review_id: str) -> bool:
+        """Take back a close. Only a review that was open once can return to it:
+        a 'noted' verdict never asked for a trade."""
+        with self._conn() as conn:
+            cur = conn.execute(
+                "UPDATE position_reviews SET status = 'open', resolved_at = NULL "
+                "WHERE review_id = ? AND status IN ('done', 'dismissed')", (review_id,))
             return cur.rowcount > 0
 
     @staticmethod

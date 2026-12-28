@@ -1,0 +1,115 @@
+{% extends "ui/main.html" %}
+{% from "ui/_icons.html" import icon %}
+{% from "ui/_chart.html" import line_chart %}
+{% from "ui/_item_sheet.html" import item_sheet, hidden with context %}
+{% import "ui/_macros.html" as ui with context %}
+
+{% macro money_head(m, view) -%}
+<h2 class="heading">{{ m.heading }}</h2>
+<div class="figure">{{ m.total|money }} <span class="unit">SEK</span></div>
+{% if m.warn %}<p class="warn-line">{{ icon("warn", 16) }} {{ m.warn }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro card(i, view, selected) -%}
+{% if i.group == "failure" -%}
+<div class="card order-card failure{{ ' selected' if selected else '' }}">
+  <a class="order-link" href="{{ today_url(view, i.id) }}">
+    <span class="failure-icon">{{ icon("warn") }}</span>
+    <span class="order-text"><b>{{ i.title }}</b><span class="sub">{{ i.sub }}</span></span>
+  </a>
+</div>
+{%- else -%}
+{{ ui.order_card(i.ticker or i.book.key, i.name or i.book.label, i.title, i.sub, i.age, i.action, i.action_label,
+   href=today_url(view, i.id), selected=selected, kind=i.action_kind,
+   target=i.action_value if i.action_kind == "link" else (action_url(i.id, i.action_value) if i.action_kind == "post" else today_url(view, i.id)),
+   fields=hidden(view)) }}
+{%- endif %}
+{%- endmacro %}
+
+{% block meta %}{{ clock }}{% endblock %}
+
+{% block switcher %}
+<form class="switcher-form" method="get" action="{{ ui_prefix }}/">
+  <input type="hidden" name="period" value="{{ view.period }}">
+  <span class="switcher"><select name="account" aria-label="Account" data-submit>
+    <option value="">All accounts</option>
+    {% for b in view.books %}<option value="{{ b.key }}"{% if b.key == view.account %} selected{% endif %}>{{ b.label }}</option>{% endfor %}
+  </select>{{ icon("chevron-down", 16) }}</span>
+  <noscript><button class="ctl" type="submit">Show</button></noscript>
+</form>
+{% endblock %}
+
+{% block band_extra %}
+<div class="band-extra today-band">
+  {{ ui.band_tiles(tiles) }}
+  {% if money %}<div class="band-money">{{ money_head(money, view) }}</div>{% endif %}
+</div>
+{% endblock %}
+
+{% block sheet_class %}{{ "with-panel" if panel else "" }}{% endblock %}
+
+{% block content %}
+<div class="today-main">
+  {% if money %}
+  <section class="today-money" aria-label="Real money">
+    <div class="money-top">
+      <div class="money-head">{{ money_head(money, view) }}</div>
+      <h2 class="heading money-wide">Real money, {{ money.period_words }}</h2>
+      <form method="get" action="{{ ui_prefix }}/">
+        <input type="hidden" name="account" value="{{ view.account }}">
+        <span class="select-wrap"><select class="select" name="period" aria-label="Period" data-submit>
+          {% for p in periods %}<option{% if p == view.period %} selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>{{ icon("chevron-down", 16) }}</span>
+        <noscript><button class="ctl" type="submit">Show</button></noscript>
+      </form>
+    </div>
+    <p class="sub muted">{{ money.caption }}</p>
+    <div class="chips">{% for c in money.chips %}<span class="chip-pill">{{ c.label }} <b>{{ c.change|change(unit=False) }}</b></span>{% endfor %}</div>
+    {% if money.chart %}{{ line_chart(money.chart, "money") }}
+    {% else %}<p class="sub muted">The chart starts when there are two days of values.</p>{% endif %}
+  </section>
+  {% elif not view.failures %}
+  {{ ui.empty("No values yet", "The total and the chart appear after the first daily valuation.") }}
+  {% endif %}
+
+  <section class="today-waiting" id="waiting" aria-label="Waiting on you">
+    {% if groups %}
+    {% for g in groups %}
+    {% if g.key != "failure" and (loop.first or loop.previtem.key == "failure") and (view.waiting or view.placed) %}<h2 class="heading waiting-head">Waiting on you <span class="sub muted">oldest first</span></h2>{% endif %}
+    {% if groups|length > 1 or g.key in ("failure", "coming") %}<h3 class="group-head"{% if g.key == "failure" %} id="not-working"{% endif %}>{{ g.heading }}</h3>{% endif %}
+    <div class="group">{% for i in g["items"] %}{{ card(i, view, panel and panel.id == i.id) }}{% endfor %}</div>
+    {% endfor %}
+    {% endif %}
+    {% if all_clear and view.nearest %}
+    <h2 class="heading">Closest to a plan line</h2>
+    <div class="group">
+      {% for n in view.nearest %}<div class="card near-card">{{ ui.mono(n.ticker, n.name) }}
+        <span class="order-text"><b>{{ n.name }}</b><span class="sub">{{ n.sub }}</span></span><b>{{ n.price }}</b></div>{% endfor %}
+    </div>
+    {% endif %}
+    {% if view.earlier %}{{ ui.link("Earlier · " ~ view.earlier|length ~ " closed this week", ui_prefix ~ "/earlier") }}{% endif %}
+    {% if all_clear and next_run %}<p class="sub muted next-run">Next weekly run {{ next_run }}</p>{% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block panel %}
+{% if panel %}<aside class="sheet-panel" aria-labelledby="panel-title"><div class="item-body">{{ item_sheet(panel, view, "panel") }}</div></aside>{% endif %}
+{% endblock %}
+
+{% block toast %}
+{% if done %}
+<div class="toast" role="status" data-served-toast><span>{{ done.text }}</span>
+  {% if done.undo %}<form method="post" action="{{ action_url(done.undo, 'undo') }}">{{ hidden(view) }}<button class="ctl" type="submit">Undo</button></form>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block sheets %}
+{% if opened %}
+<dialog class="bottom-sheet item-sheet" id="item-sheet" aria-labelledby="sheet-title" open>
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="item-body">{{ item_sheet(opened, view, "sheet", closable=True) }}</div>
+</dialog>
+{% endif %}
+{% endblock %}

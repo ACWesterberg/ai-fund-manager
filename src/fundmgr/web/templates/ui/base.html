@@ -27,7 +27,7 @@
   </div>
   {% block nav %}{% endblock %}
 </div>
-<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<div class="toast-region" id="toast-region" aria-live="polite">{% block toast %}{% endblock %}</div>
 {% block sheets %}{% endblock %}
 <script src="{{ asset('ui/ui.js') }}" defer></script>
 {% block scripts %}{% endblock %}

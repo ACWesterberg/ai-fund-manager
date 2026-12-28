@@ -22,7 +22,7 @@ def store(tmp_path):
 @pytest.fixture(autouse=True)
 def sek_only(monkeypatch):
     monkeypatch.setattr(paper, "sek_prices_for",
-                        lambda store, tickers, currency_map, native: dict(native))
+                        lambda store, tickers, currency_map, native, cached_only=False: dict(native))
 
 
 @pytest.fixture

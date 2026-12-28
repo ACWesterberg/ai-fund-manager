@@ -31,8 +31,8 @@
 {%- endmacro %}
 
 {# ConsensusBeads: always beside text that says the same thing. #}
-{% macro beads(agreed, total=5) -%}
-<span class="beads" role="img" aria-label="{{ agreed }} of {{ total }} models agree">
+{% macro beads(agreed, total=5, noun="models") -%}
+<span class="beads" role="img" aria-label="{{ agreed }} of {{ total }} {{ noun }} agree">
 {%- for i in range(total) %}<i{% if i >= agreed %} class="off"{% endif %}></i>{% endfor -%}
 </span>
 {%- endmacro %}
@@ -88,15 +88,23 @@
 {%- endmacro %}
 
 {# OrderCard: the left part is a link that opens the item; the button is separate
-   and does what it says. Never nest the button inside the link. #}
-{% macro order_card(ticker, name, title, sub, age, action, action_label, href="#", selected=False) -%}
+   and does what it says. Never nest the button inside the link. kind says what the
+   button is: a plain button, "link" or "open" (target is a URL), or "post" (target
+   is where the form goes, fields its hidden inputs). #}
+{% macro order_card(ticker, name, title, sub, age, action, action_label, href="#", selected=False, kind=None, target="", fields="") -%}
 <div class="card order-card{{ ' selected' if selected else '' }}">
   <a class="order-link" href="{{ href }}">
     {{ mono(ticker, name) }}
     <span class="order-text"><b>{{ title }}</b><span class="sub">{{ sub }}</span></span>
   </a>
   <span class="order-age">{{ age }}</span>
+  {% if kind in ("link", "open") -%}
+  <a class="order-button" href="{{ target }}"{% if kind == "link" %} rel="noopener"{% endif %} aria-label="{{ action_label }}">{{ action }}</a>
+  {%- elif kind == "post" -%}
+  <form method="post" action="{{ target }}">{{ fields }}<button class="order-button" type="submit" aria-label="{{ action_label }}">{{ action }}</button></form>
+  {%- else -%}
   <button class="order-button" type="button" aria-label="{{ action_label }}">{{ action }}</button>
+  {%- endif %}
 </div>
 {%- endmacro %}
 

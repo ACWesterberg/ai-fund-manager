@@ -740,7 +740,8 @@ def suggested_rules(analysis: dict | None, store: Store | None = None) -> list[d
 
 # ── Numeric kill-rule watch ───────────────────────────────────────────────────
 
-def _latest_native_prices(store: Store, tickers: list[str], live: bool = False) -> dict[str, float]:
+def _latest_native_prices(store: Store, tickers: list[str], live: bool = False,
+                          cached_only: bool = False) -> dict[str, float]:
     """Latest cached close per ticker, falling back to a live quote.
 
     track_portfolio refreshes the price cache before the watches run, so the
@@ -767,7 +768,7 @@ def _latest_native_prices(store: Store, tickers: list[str], live: bool = False) 
             out[t] = float(rows[-1]["close"])
         else:
             missing.append(t)
-    if missing:
+    if missing and not cached_only:
         try:
             from fundmgr.data.quotes import live_prices
             out.update({t: p for t, p in live_prices(missing).items() if p})
@@ -776,12 +777,16 @@ def _latest_native_prices(store: Store, tickers: list[str], live: bool = False) 
     return out
 
 
-def evaluate_kill_rules(store: Store, live: bool = False) -> list[dict]:
+def evaluate_kill_rules(store: Store, live: bool = False,
+                        cached_only: bool = False) -> list[dict]:
     """Evaluate every numeric kill rule against current prices.
 
     Returns one row per rule-carrying ticker: {ticker, hit, reasons, drawdown_pct,
     price_native, price_sek, currency, rules}. Pure — no alerts, no state
     writes — so the dashboard and the watch share one implementation.
+
+    `cached_only` never leaves the machine: a name with no stored close, or whose
+    currency has no recent rate on disk, comes back unread (price or drawdown None).
     """
     rules = get_kill_rules(store)
     if not rules:
@@ -792,8 +797,8 @@ def evaluate_kill_rules(store: Store, live: bool = False) -> list[dict]:
     currency_map = _load(store, "paper_currency_map")
     positions = {p.ticker: p for p in store.get_positions()}
     tickers = sorted(rules)
-    native = _latest_native_prices(store, tickers, live=live)
-    prices_sek = paper.sek_prices_for(store, tickers, currency_map, native)
+    native = _latest_native_prices(store, tickers, live=live, cached_only=cached_only)
+    prices_sek = paper.sek_prices_for(store, tickers, currency_map, native, cached_only)
 
     rows: list[dict] = []
     for ticker in tickers:

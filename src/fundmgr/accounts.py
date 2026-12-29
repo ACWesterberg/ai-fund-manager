@@ -158,6 +158,7 @@ def parse_snapshot(data) -> dict:
                               else (avg * shares if avg else None),
             "price_sek": price,
             "orderbook_id": row.get("orderbook_id") or row.get("orderbookId"),
+            "montrose_ticker": str(row.get("montrose_ticker") or "").strip().upper(),
         })
     return {"holdings": holdings, "cash_sek": cash, "account_name": name}
 
@@ -165,7 +166,11 @@ def parse_snapshot(data) -> dict:
 def resolve_snapshot(store: Store | None, holdings: list[dict]) -> list[dict]:
     """Give every snapshot row a Yahoo ticker, preferring what the book already
     holds: an ISIN seen before maps back to the listing it was booked under, and
-    a raw ticker that *is* a held symbol is taken as it stands."""
+    a raw ticker that *is* a held symbol is taken as it stands.
+
+    A row with an orderbookId is one exact Montrose instrument and is never
+    placed by its name: "Alphabet Pref B" (GOOGN, 43 USD) shortens to "alphabet",
+    and 200 of them were booked as Class A shares at 290 USD on 2026-12-14."""
     known = json.loads(store.get_meta(ISIN_KEY) or "{}") if store else {}
     held = {p.ticker for p in store.get_positions()} if store else set()
     pending: list[dict] = []
@@ -178,12 +183,109 @@ def resolve_snapshot(store: Store | None, holdings: list[dict]) -> list[dict]:
             h["ticker"] = known[h["isin"]]
         elif h.get("raw_ticker") in held:
             h["ticker"] = h["raw_ticker"]
+        elif h.get("orderbook_id"):
+            h["ticker"] = _symbol_for_instrument(store, h)
         else:
             pending.append(h)
     if pending:
         from fundmgr.vision.portfolio_photo import _resolve_tickers
         _resolve_tickers(pending)
     return holdings
+
+
+# Yahoo suffixes a EUR listing can carry beyond the ones config prices by suffix.
+_MORE_EUR_SUFFIXES = ("BR", "MI", "VI", "LS", "IR")
+
+
+def _symbol_for_instrument(store: Store | None, row: dict) -> str | None:
+    """The Yahoo symbol of one Montrose instrument, or None when it isn't certain.
+
+    A correction made by hand, else Montrose's own ticker on the exchanges that
+    trade in the row's currency. Either counts only when Yahoo quotes it in that
+    currency near Montrose's price, and only when a single symbol does.
+    """
+    from fundmgr import aliases
+    from fundmgr.config import _SUFFIX_CURRENCY
+
+    base = (row.get("montrose_ticker") or row.get("raw_ticker") or "").replace(" ", "-")
+    currency = row.get("currency")
+    if not currency or not row.get("price_sek"):
+        return None
+    learned = aliases.lookup(raw_ticker=base, name=row.get("name"))
+    if learned and _quoted_like(store, [learned[0]], row):
+        return learned[0]
+    if not base:
+        return None
+    if currency == "USD":
+        candidates = [base]
+    else:
+        suffixes = [sfx for sfx, cur in _SUFFIX_CURRENCY.items() if cur == currency]
+        if currency == "EUR":
+            suffixes += _MORE_EUR_SUFFIXES
+        candidates = [f"{base}.{sfx}" for sfx in suffixes]
+    hits = _quoted_like(store, candidates, row)
+    return hits[0] if len(hits) == 1 else None
+
+
+def _quoted_like(store: Store | None, symbols: list[str], row: dict) -> list[str]:
+    """The symbols quoted in the row's currency at roughly the row's price."""
+    from fundmgr.data.quotes import live_prices
+    try:
+        quotes = live_prices(symbols)
+    except Exception:
+        return []
+    low, high = _IMPLIED_PRICE_BAND
+    hits = []
+    for symbol in symbols:
+        if not quotes.get(symbol):
+            continue
+        quoted_in = paper.detect_currency(symbol)
+        major = "GBP" if quoted_in in ("GBp", "GBX") else quoted_in.upper()
+        sek = paper.to_sek_price(quotes[symbol], quoted_in, store)
+        if major == row["currency"] and sek and low <= row["price_sek"] / sek <= high:
+            hits.append(symbol)
+    return hits
+
+
+def _label(row: dict) -> str:
+    name = row.get("name") or row.get("raw_ticker") or "?"
+    code = row.get("montrose_ticker")
+    return f"{name} ({code})" if code and code != name else name
+
+
+def _place_rows(store: Store | None, holdings: list[dict]) -> tuple[list[dict], list[str]]:
+    """The rows that can be booked, and a warning for each that can't: one with no
+    ticker, or one whose ticker belongs to a different Montrose instrument."""
+    remembered = json.loads(store.get_meta(ISIN_KEY) or "{}") if store else {}
+    by_ticker: dict[str, dict[str, dict]] = {}
+    for h in holdings:
+        if h.get("ticker") and h.get("orderbook_id"):
+            by_ticker.setdefault(h["ticker"], {})[str(h["orderbook_id"])] = h
+
+    owner: dict[str, str | None] = {}
+    for t, rows in by_ticker.items():
+        if len(rows) == 1:
+            continue
+        sure = [ob for ob in rows if remembered.get(f"ob:{ob}") == t]
+        if len(sure) != 1:
+            stem = t.rsplit(".", 1)[0]
+            sure = [ob for ob, h in rows.items()
+                    if (h.get("montrose_ticker") or "").replace(" ", "-") == stem]
+        owner[t] = sure[0] if len(sure) == 1 else None
+
+    placed, warnings = [], []
+    for h in holdings:
+        t, ob = h.get("ticker"), str(h.get("orderbook_id") or "")
+        fix = f"set it with: fund montrose-map {ob} SYMBOL" if ob \
+            else "fix it in the snapshot or record it by hand"
+        if not t:
+            warnings.append(f"{_label(h)}: no ticker match — not booked ({fix})")
+        elif t in owner and ob and ob != owner[t]:
+            warnings.append(f"{_label(h)}: matched {t}, which is a different instrument at "
+                            f"Montrose — not booked ({fix})")
+        else:
+            placed.append(h)
+    return placed, warnings
 
 
 def _remember_isins(store: Store, holdings: list[dict]) -> None:
@@ -220,12 +322,10 @@ def create_account(name: str, snapshot, *, benchmark: str = paper.DEFAULT_BENCHM
     """
     parsed = parse_snapshot(snapshot)
     holdings = resolve_snapshot(None, parsed["holdings"])
-    log: list[str] = []
+    holdings, unplaced = _place_rows(None, holdings)
+    log = [f"⚠ {w}" for w in unplaced]
     rows = []
     for h in holdings:
-        if not h.get("ticker"):
-            log.append(f"⚠ {h['name'] or h['raw_ticker']}: no ticker match — skipped")
-            continue
         if not h.get("shares"):
             continue
         cost = h.get("avg_cost_sek") or h.get("price_sek")
@@ -351,14 +451,12 @@ def sync_account(slug: str, snapshot=None, *, notify: bool = True,
             "sync again with --allow-empty.")
     holdings = resolve_snapshot(store, parsed["holdings"])
 
-    warnings: list[str] = []
+    matched = {h["ticker"] for h in holdings if h.get("ticker")}
+    holdings, warnings = _place_rows(store, holdings)
+    unplaced = bool(warnings)
     wanted: dict[str, dict] = {}
     for h in holdings:
-        t = h.get("ticker")
-        if not t:
-            warnings.append(f"{h['name'] or h['raw_ticker']}: no ticker match — ignored "
-                            "(fix it in the snapshot or record it by hand)")
-            continue
+        t = h["ticker"]
         if t in wanted:     # the same listing twice (e.g. two lots) — merge
             prev = wanted[t]
             total = prev["shares"] + h["shares"]
@@ -378,6 +476,7 @@ def sync_account(slug: str, snapshot=None, *, notify: bool = True,
     splits = _detect_splits(positions, wanted)
     split_tickers = {sp["ticker"] for sp in splits}
 
+    identified = set(json.loads(store.get_meta(ISIN_KEY) or "{}").values())
     changes: list[dict] = []
     for t, pos in positions.items():
         if t in split_tickers:
@@ -386,6 +485,10 @@ def sync_account(slug: str, snapshot=None, *, notify: bool = True,
         new_shares = row["shares"] if row else 0.0
         delta = pos.shares - new_shares
         if delta <= _SHARE_EPS:
+            continue
+        if not row and unplaced and (t in matched or t not in identified):
+            warnings.append(f"{t}: not in the snapshot, but a row there could not be placed "
+                            "and may be it — no sale booked")
             continue
         price, basis = None, ""
         if row and row.get("price_sek"):

@@ -10,6 +10,7 @@
   <h2 class="heading">{{ total.heading }}</h2>
   <div class="figure-xl">{{ total.sum|money }} <span class="unit">SEK</span></div>
   {% if total.warn %}<p class="warn-line">{{ icon("warn", 16) }} {{ total.warn }}</p>{% endif %}
+  {% if total.note %}<p class="sub muted">{{ total.note }}</p>{% endif %}
   {% if mix|length > 1 %}
   <div class="mix-bar" aria-hidden="true">{% for s in mix %}<span class="s{{ s.tone }}" style="flex-grow:{{ s.share }}"></span>{% endfor %}</div>
   <ul class="mix-legend">{% for s in mix %}<li><i class="s{{ s.tone }}"></i>{{ s.label }} <b>{{ "%.0f"|format(s.share) }} %</b></li>{% endfor %}</ul>

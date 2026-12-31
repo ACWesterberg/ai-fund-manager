@@ -58,7 +58,7 @@ def _every_half_hour(first: int, last: int) -> list[time]:
 
 ACCOUNT_SYNC_SLOTS = _every_half_hour(9, 22)
 FUND_IMPORT_SLOTS = _every_half_hour(9, 21)
-FUND_VALUED_SLOTS = [time(17, 45)]
+FUND_CLOSE_SLOTS = [time(17, 45)]
 ACCOUNT_VALUED_SLOTS = [time(22, 15)]
 WEEKLY_RUN = time(9, 30)
 
@@ -456,17 +456,28 @@ def health(cfg: Any, books: list[Book], now: datetime) -> tuple[list[Item], date
     return failures, min(synced) if synced else None
 
 
-def _valuation_failures(books: list[Book], now: datetime) -> list[Item]:
-    late: list[tuple[Book, date]] = []
+def _valued_before(book: Book, now: datetime) -> date | None:
+    """The day a book was last valued, when a market close has passed since."""
+    if not book.navs:
+        return None
+    slots, trades = ((FUND_CLOSE_SLOTS, _trades_on("XSTO")) if book.key == FUND
+                     else (ACCOUNT_VALUED_SLOTS, _trades_on("XSTO", "XNYS")))
+    slot = last_slot(now, slots, trades)
+    valued = date.fromisoformat(book.navs[-1].date[:10])
+    return valued if slot and valued < slot.date() else None
+
+
+def fund_valued(books: list[Book], now: datetime) -> str:
+    """'AI fund valued Mon 28 Dec'. Only its runs and fills store a value, so an older
+    one is normal: said, but not a failure. A run that is missing is `_run_failure`."""
     for book in books:
-        if not book.navs:
-            continue
-        slots, trades = ((FUND_VALUED_SLOTS, _trades_on("XSTO")) if book.key == FUND
-                         else (ACCOUNT_VALUED_SLOTS, _trades_on("XSTO", "XNYS")))
-        slot = last_slot(now, slots, trades)
-        valued = date.fromisoformat(book.navs[-1].date[:10])
-        if slot and valued < slot.date():
-            late.append((book, valued))
+        if book.key == FUND and (day := _valued_before(book, now)):
+            return f"{book.label} valued {day:%a} {ui_charts.day_label(day)}"
+    return ""
+
+
+def _valuation_failures(books: list[Book], now: datetime) -> list[Item]:
+    late = [(b, day) for b in books if b.key != FUND and (day := _valued_before(b, now))]
     if not late:
         return []
     oldest = min(valued for _book_, valued in late)
@@ -1025,7 +1036,7 @@ def money(view: Today) -> dict | None:
     n = len(valued)
     return {
         "heading": f"Real money · {n} accounts" if n > 1 else f"{valued[0].label} · real money",
-        "total": sum(b.nav or 0 for b in valued), "warn": warn, "caption": caption,
+        "total": sum(b.nav or 0 for b in valued), "warn": warn, "note": fund_valued(valued, view.now), "caption": caption,
         "chips": chips, "period_words": PERIODS[view.period][1],
         "chart": ui_charts.line_chart(
             [(d, round(v, 2)) for d, v in changes], signed_pct, percent_grid=True,

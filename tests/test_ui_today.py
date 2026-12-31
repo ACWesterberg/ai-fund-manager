@@ -183,10 +183,22 @@ def test_a_plan_line_that_is_crossed_waits_and_can_be_set_aside(
 
 def test_last_slot_skips_the_weekend_and_closed_days() -> None:
     monday = datetime(2026, 12, 28, 9, 0, tzinfo=today.LOCAL)
-    slot = today.last_slot(monday, today.FUND_VALUED_SLOTS)
+    slot = today.last_slot(monday, today.FUND_CLOSE_SLOTS)
     assert slot.date() == date(2026, 12, 25)
-    open_days = today.last_slot(monday, today.FUND_VALUED_SLOTS, lambda d: d.day not in (24, 25))
+    open_days = today.last_slot(monday, today.FUND_CLOSE_SLOTS, lambda d: d.day not in (24, 25))
     assert open_days.date() == date(2026, 12, 23)
+
+
+def test_a_fund_value_from_its_last_run_is_dated_but_not_a_failure() -> None:
+    now = datetime(2026, 12, 31, 9, 59, tzinfo=today.LOCAL)
+    fund = _book(today.FUND, [("2026-12-28", 100.0)], [])
+    account = _book("utlandska", [("2026-12-28", 100.0)], [])
+    assert today._valuation_failures([fund], now) == []
+    assert today.fund_valued([fund, account], now) == f"{fund.label} valued Mon 28 Dec"
+    late = today._valuation_failures([fund, account], now)
+    assert [f.data["books"] for f in late] == [["utlandska"]]  # valued every night
+    same_day = datetime(2026, 12, 28, 21, 0, tzinfo=today.LOCAL)
+    assert today.fund_valued([fund], same_day) == ""
 
 
 def _book(key: str, navs: list[tuple[str, float]], flows: list[dict]) -> today.Book:

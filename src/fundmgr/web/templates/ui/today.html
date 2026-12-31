@@ -8,6 +8,7 @@
 <h2 class="heading">{{ m.heading }}</h2>
 <div class="figure">{{ m.total|money }} <span class="unit">SEK</span></div>
 {% if m.warn %}<p class="warn-line">{{ icon("warn", 16) }} {{ m.warn }}</p>{% endif %}
+{% if m.note %}<p class="sub muted">{{ m.note }}</p>{% endif %}
 {%- endmacro %}
 
 {% macro card(i, view, selected) -%}

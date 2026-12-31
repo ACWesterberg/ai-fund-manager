@@ -217,7 +217,8 @@ def total(view: t.Today) -> dict:
         heading = f"{view.chosen[0].label} · real money"
     else:
         heading = f"Real money in {len(valued)} account{'' if len(valued) == 1 else 's'}" if valued else "Real money"
-    return {"heading": heading, "sum": sum(b.nav or 0 for b in valued), "warn": warn}
+    return {"heading": heading, "sum": sum(b.nav or 0 for b in valued), "warn": warn,
+            "note": t.fund_valued(valued, view.now)}
 
 
 def paper_books() -> int:

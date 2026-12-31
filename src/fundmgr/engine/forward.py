@@ -134,8 +134,45 @@ def record_forward(cfg, snapshot: dict, run_id: str, tickers: list,
         write_report(path / "comparison.json", pair)
     except Exception as exc:
         write_report(path / "recording_error.json", {"error": f"{type(exc).__name__}: {exc}"})
+        exc.pair_reserved = True  # the models were asked: a failure, not a skip
         raise
     return path
+
+
+HEALTH_KEY = "shadow_health"
+HEALTH_KEPT = 60       # rows, about half a year of weekly runs with two pairs
+GUIDANCE_PAIR = "guidance"
+
+
+def note_health(store, run_id: str, pair: str, status: str, reason: str = "") -> None:
+    """Keep what became of one pair in one run: recorded, skipped, failed or not_created.
+
+    A refused pair leaves no files, so without this its reason was in the run's log
+    and nowhere else. Never raises: a note must not stop a run that has decided.
+    """
+    try:
+        rows = [r for r in read_health(store) if (r["run_id"], r["pair"]) != (run_id, pair)]
+        rows.append({"run_id": run_id, "pair": pair, "status": status, "reason": reason[:300],
+                     "at": datetime.now(timezone.utc).isoformat()})
+        store.set_meta(HEALTH_KEY, json.dumps(rows[-HEALTH_KEPT:]))
+    except Exception:
+        pass
+
+
+def note_refusal(store, run_id: str, pair: str, exc: Exception) -> None:
+    """An eligibility check that said no is a skip; anything else is a failure."""
+    skipped = type(exc) is ValueError and not getattr(exc, "pair_reserved", False)
+    note_health(store, run_id, pair, "skipped" if skipped else "failed",
+                str(exc) if skipped else f"{type(exc).__name__}: {exc}")
+
+
+def read_health(store) -> list[dict]:
+    """Oldest first; empty when nothing was kept or it cannot be read."""
+    try:
+        rows = json.loads(store.get_meta(HEALTH_KEY) or "[]")
+        return [r for r in rows if {"run_id", "pair", "status"} <= r.keys()]
+    except (ValueError, TypeError, AttributeError):
+        return []
 
 
 def execution_date(registration: dict, pair: dict) -> date:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import mean, median
@@ -186,8 +187,13 @@ def summarize(records: list[dict], min_periods: int = 8) -> list[dict]:
     return reports
 
 
-def aggregate_evidence(roots: list[Path], min_periods: int = 8) -> dict:
-    """Scan full fund experiment directories, including unscored reservations."""
+def aggregate_evidence(roots: list[Path], min_periods: int = 8,
+                       audit: Callable[[Path], dict] = audit_case) -> dict:
+    """Scan full fund experiment directories, including unscored reservations.
+
+    `audit` lets a caller that asks often keep finished audits; the records it
+    returns are changed here, so it must hand out copies.
+    """
     if min_periods < 2:
         raise ValueError("min_periods must be at least 2")
     directories = set()
@@ -195,7 +201,7 @@ def aggregate_evidence(roots: list[Path], min_periods: int = 8) -> dict:
         if not root.is_dir():
             raise ValueError(f"Experiment root does not exist: {root}")
         directories.update(p.resolve() for p in root.iterdir() if p.is_dir())
-    records = [audit_case(p) for p in sorted(directories)]
+    records = [audit(p) for p in sorted(directories)]
     seen = {}
     for record in records:
         # Copies of an experiment must never multiply its contribution.

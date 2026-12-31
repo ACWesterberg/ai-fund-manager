@@ -990,6 +990,14 @@ class Store:
             cur = conn.execute("DELETE FROM recommendations WHERE run_id = ?", (run_id,))
             return cur.rowcount > 0
 
+    def list_runs(self, limit: int = 1000) -> list[tuple[str, datetime]]:
+        """(run id, when) of the saved runs, newest first, without their large snapshots."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT run_id, timestamp FROM recommendations ORDER BY timestamp DESC, id DESC LIMIT ?",
+                (limit,)).fetchall()
+        return [(r["run_id"], datetime.fromisoformat(r["timestamp"])) for r in rows]
+
     def last_run_at(self) -> datetime | None:
         """When the newest recommendation was saved (UTC), dismissed or not."""
         with self._conn() as conn:
@@ -1898,11 +1906,18 @@ class Store:
             return new_id
 
     def get_active_learnings(self) -> list["Learning"]:
+        return self._learnings(active=True)
+
+    def get_retired_learnings(self) -> list["Learning"]:
+        """Lessons no longer in force, newest first. When each was retired is not stored."""
+        return self._learnings(active=False)
+
+    def _learnings(self, active: bool) -> list["Learning"]:
         import json as _json
         from fundmgr.state.models import Learning as L
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM learnings WHERE is_active = 1 ORDER BY created_at DESC"
+                "SELECT * FROM learnings WHERE is_active = ? ORDER BY created_at DESC", (int(active),)
             ).fetchall()
         return [
             L(

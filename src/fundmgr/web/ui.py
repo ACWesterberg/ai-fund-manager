@@ -3,8 +3,10 @@
 Built in slices. Today is real: what waits on the owner, read in `web/today.py`,
 opened in `web/today_sheet.py` and acted on in `web/today_actions.py`. So is
 Portfolio (`web/portfolio.py`), with a page per holding (`web/holding.py`) and its
-plan editor (`web/plan_editor.py`). The other main pages are placeholders that say what will fill them; `/ui/kit` shows every
-component on the real tokens. See `redesign/` for the design it is built from.
+plan editor (`web/plan_editor.py`), and Evidence (`web/evidence.py`) with its
+experiments, the rules-only baseline and the learnings. The other main pages are
+placeholders that say what will fill them; `/ui/kit` shows every component on the
+real tokens. See `redesign/` for the design it is built from.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
-from fundmgr.web import auth, holding, plan_editor, portfolio, today_actions, today_sheet
+from fundmgr.web import auth, evidence, holding, plan_editor, portfolio, today_actions, today_sheet
 from fundmgr.web import today as today_view
 
 WEB_DIR = Path(__file__).parent
@@ -39,10 +41,6 @@ NAV: tuple[tuple[str, str, str, str], ...] = (
 
 # What each main page will hold, said on its placeholder until its slice is built.
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "evidence": {
-        "what": "How the fund compares with the rules-only baseline and the index.",
-        "old_path": "/learnings", "old_label": "Learnings",
-    },
     "lab": {
         "what": "What-If runs and the experiments running beside the fund.",
         "old_path": "/whatif", "old_label": "What-If Lab",
@@ -102,6 +100,8 @@ env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 env.filters["money"] = fmt_money
 env.filters["change"] = fmt_change
 env.filters["day"] = lambda d: f"{d:%a} {today_view.ui_charts.day_label(d)}"
+env.filters["date"] = today_view.ui_charts.day_label
+env.filters["first_upper"] = lambda text: text[:1].upper() + text[1:]
 
 
 def today_url(view: today_view.Today, item: str = "", done: str = "") -> str:
@@ -339,6 +339,57 @@ def write_plan(book: str, ticker: str, overwrite: str = Form("")) -> RedirectRes
                 else f"The AI is already writing plans for {h.book.label}. Try again when it is done.")
     return RedirectResponse(today_sheet.holding_url(h.book.key, h.ticker, f"?done={said}"),
                             status_code=303)
+
+
+@router.get("/evidence", response_class=HTMLResponse)
+def evidence_page() -> HTMLResponse:
+    view = today_view.build()
+    cfg, store = today_view.deps()
+    book = evidence.baseline_book()
+    compared = evidence.comparison(view, book)
+    runs = store.list_runs(1)
+    return render(
+        "ui/evidence.html", active="evidence", title="Evidence", nav_count=view.nav_count,
+        meta=f"since {today_view.ui_charts.day_label(compared.start)}" if compared else "",
+        compared=compared, has_book=book is not None, pairs=evidence.pairs(cfg, store),
+        next_rebalance=evidence.next_rebalance(book[1], evidence.today()) if book else "",
+        latest=evidence.local_day(runs[0][1]) if runs else None,
+        lessons=len(store.get_active_learnings()))
+
+
+@router.get("/evidence/pair/{name}", response_class=HTMLResponse)
+def experiment_page(name: str) -> HTMLResponse:
+    view = today_view.build()
+    pair = next((p for p in evidence.pairs(*today_view.deps()) if p.name == name), None)
+    if pair is None:
+        raise HTTPException(status_code=404)
+    return render("ui/experiment.html", active="evidence", title="Experiment", back=f"{PREFIX}/evidence",
+                  nav_count=view.nav_count, pair=pair, needed=evidence.MIN_PERIODS,
+                  chart=evidence.pair_chart(pair), pp=evidence.pp)
+
+
+@router.get("/evidence/baseline", response_class=HTMLResponse)
+def baseline_page() -> HTMLResponse:
+    view, book = today_view.build(), evidence.baseline_book()
+    return render("ui/baseline.html", active="evidence", title="Rules-only baseline",
+                  back=f"{PREFIX}/evidence", nav_count=view.nav_count,
+                  compared=evidence.comparison(view, book),
+                  base=evidence.baseline(book, evidence.today()) if book else None)
+
+
+@router.get("/evidence/learnings", response_class=HTMLResponse)
+def learnings_page(show: str = "", category: str = "") -> HTMLResponse:
+    view = today_view.build()
+    learned = evidence.learnings(today_view.deps()[1])
+    retired = show == "retired"
+    rows = learned.retired if retired else learned.lessons
+    kinds = learned.categories(rows)
+    category = category if category in dict(kinds) else ""
+    return render("ui/learnings.html", active="evidence", title="Retired lessons" if retired else "Learnings",
+                  back=f"{PREFIX}/evidence" + ("/learnings" if retired else ""), nav_count=view.nav_count,
+                  learned=learned, retired=retired, kinds=kinds, category=category,
+                  this_year=evidence.today().year,
+                  rows=[r for r in rows if category in ("", r["category"])])
 
 
 @router.get("/{page}", response_class=HTMLResponse)

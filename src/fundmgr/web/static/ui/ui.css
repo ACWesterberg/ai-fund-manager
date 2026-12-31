@@ -374,6 +374,26 @@ button.switcher { padding: 0 var(--space-4); }
   background: var(--chart-1); box-shadow: 0 0 0 2px var(--sheet);
 }
 .chart-axis { display: flex; justify-content: space-between; margin-top: 6px; }
+/* Several lines: grid labels at the left, each line named where it ends. */
+.chart.compare .chart-plot { height: 190px; }
+.chart.compare .chart-plot, .chart.compare .chart-axis { margin-left: 40px; margin-right: 108px; }
+.chart.compare .chart-tick { left: auto; right: 100%; width: 40px; padding-right: 6px; white-space: nowrap; }
+.chart-line.solid { stroke: var(--chart-baseline); }
+.chart-line.dashed { stroke: var(--chart-baseline); stroke-dasharray: 4 5; }
+.chart-names { position: absolute; top: 0; right: 0; width: 98px; height: 190px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.chart-names li { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; transform: translateY(-50%); }
+.chart-names .main { color: var(--ink); font-weight: 600; }
+.line-mark { flex: none; width: 14px; border-top: 2px solid var(--chart-baseline); }
+.line-mark.main { border-color: var(--chart-1); }
+.line-mark.dashed { border-top-style: dashed; }
+/* Bars by period: up and down differ by direction and shade, never by good and bad. */
+.chart.bars .chart-plot { height: 170px; }
+.bar-zero { position: absolute; left: 0; right: 0; height: 1px; background: var(--chart-baseline); }
+.bar-slot { position: absolute; top: 0; bottom: 0; }
+.bar { position: absolute; left: 50%; width: min(28px, 100% - 2px); transform: translateX(-50%); border-radius: 4px 4px 0 0; background: var(--chart-1); }
+.bar.down { border-radius: 0 0 4px 4px; background: var(--chart-baseline); }
+.bar-value { position: absolute; left: 50%; transform: translate(-50%, -100%); padding-bottom: 2px; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.bar-value.down { transform: translateX(-50%); padding: 2px 0 0; }
 .chart-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--chart-baseline); pointer-events: none; }
 .chart-tip {
   position: absolute; top: 0; z-index: 2; padding: 4px 8px; white-space: nowrap; pointer-events: none;
@@ -489,6 +509,40 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
 .timeline li { display: grid; grid-template-columns: 64px 1fr; gap: var(--space-2); padding: 6px 0; }
 .timeline b { font-weight: 600; }
 
+/* ── Evidence ─────────────────────────────────────────────────────────────── */
+.evidence-verdict { padding: 0 var(--space-1); }
+.verdict { margin-top: 2px; font-size: 24px; line-height: 30px; font-weight: 600; }
+.tag.outline { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-muted); }
+.evidence { display: flex; flex-direction: column; gap: var(--space-5); }
+.evidence-label { flex-wrap: wrap; }
+.evidence-rows { margin-top: var(--space-2); padding: 0 var(--space-4); }
+.evidence-row { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) 0; }
+.evidence-row + .evidence-row { border-top: 1px solid var(--line); }
+.evidence-page { display: flex; flex-direction: column; gap: var(--space-5); }
+.question { margin-top: var(--space-2); font-size: 20px; line-height: 26px; font-weight: 600; text-wrap: balance; }
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.tile-grid .tile { display: flex; flex-direction: column; }
+.lead { font-size: 14px; line-height: 20px; font-weight: 400; color: var(--ink-muted); }
+.so-far { margin: var(--space-2) 0; }
+.evidence-page .heading + div { margin-top: var(--space-2); }
+.run-log li { grid-template-columns: 84px 1fr; }
+.plain-list, .rule-list { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.rule-list li + li { margin-top: var(--space-1); }
+.split-bar { display: flex; gap: 2px; height: 12px; margin: var(--space-3) 0 var(--space-2); }
+.split-bar span { flex: 0 1 0; min-width: 4px; }
+.split-bar span:first-child { border-radius: 4px 0 0 4px; }
+.split-bar span:last-child { border-radius: 0 4px 4px 0; }
+.split-legend { margin: 0 0 var(--space-2); padding: 0; list-style: none; }
+.split-legend li { display: flex; align-items: center; gap: var(--space-2); padding: 2px 0; }
+.split-legend b { margin-left: auto; font-weight: 600; }
+.split-legend i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.p-held { background: var(--control); }
+.p-broke { background: color-mix(in srgb, var(--control) 65%, var(--card)); }
+.p-unknown { background: color-mix(in srgb, var(--control) 35%, var(--card)); }
+.p-lost { background: var(--track); }
+.lessons-head { margin-bottom: var(--space-2); }
+.lesson-body { overflow-wrap: anywhere; margin-bottom: var(--space-2); }
+
 /* ── Plan editor ──────────────────────────────────────────────────────────── */
 .editor, .editor form { display: flex; flex-direction: column; gap: var(--space-3); }
 .tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -566,6 +620,7 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
   .band-main .band-head .band-meta { display: none; }
   .band-side { display: inline; color: var(--ink-muted); font-size: 12px; }
   .band-extra { margin-top: var(--space-4); max-width: 720px; }
+  .tile-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sheet { padding: var(--space-6); }
   .toast-region { bottom: var(--space-6); left: 220px; }
   .level-2 .band-bar .title-centre { text-align: left; }
@@ -582,7 +637,9 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
   .today-money { order: 2; }
   .today-money .money-head { display: none; }
   .money-wide { display: block; }
-  .holding { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--space-6); align-items: start; }
+  .holding, .evidence { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--space-6); align-items: start; }
+  .evidence-side { padding-left: var(--space-6); border-left: 1px solid var(--line); }
+  .chart.compare .chart-plot, .chart.compare .chart-names { height: 280px; }
   .holding-main { display: flex; flex-direction: column; gap: var(--space-6); }
   .holding-side {
     display: flex; flex-direction: column; gap: var(--space-6);

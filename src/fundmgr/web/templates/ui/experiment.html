@@ -1,0 +1,64 @@
+{# One shadow experiment: the live run against a copy that differs in one way. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_chart.html" import bar_chart %}
+
+{% block content %}
+<div class="narrow evidence-page">
+  <div>
+    <p class="row evidence-label">{{ ui.money_tag("experiment") }} <span class="sub muted">{{ pair.name }} · descriptive only</span></p>
+    <h2 class="question">{{ pair.q.ask }}</h2>
+  </div>
+  <div class="card">
+    <h3 class="row-title">Which way is good</h3>
+    <p class="muted">{{ pair.q.copy_is }} {{ pair.q.above }}</p>
+  </div>
+
+  {% if pair.status in ("off", "not created", "not run yet") %}
+  <div class="card dashed empty"><b>{{ pair.status|capitalize }}</b>{{ pair.reason }}</div>
+  {% endif %}
+
+  {% if pair.scored >= 2 %}
+  <div class="tile-grid">
+    {% for label, value in (("Mean", pp(pair.metrics.mean_advantage_pp)), ("Median", pp(pair.metrics.median_advantage_pp)), ("Worst", pp(pair.metrics.worst_advantage_pp)), ("Copy ahead", pair.ahead)) %}
+    <div class="tile light"><span class="tile-sub">{{ label }}</span><span class="tile-value">{{ value }}</span></div>
+    {% endfor %}
+  </div>
+  <section aria-labelledby="by-period">
+    <h3 class="heading" id="by-period">By period</h3>
+    <p class="sub muted">{{ chart.value_label }}, by the day the period started</p>
+    {{ bar_chart(chart) }}
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="so-far">
+    <h3 class="heading" id="so-far">So far</h3>
+    {% if pair.scored < needed %}{{ ui.bar_progress("Periods scored", pair.scored, needed, pair.scored ~ " of " ~ needed) }}{% endif %}
+    <p class="so-far">{{ pair.conclusion }}{% if pair.scored == 1 %} The copy came out {{ pp(pair.metrics.mean_advantage_pp) }}.{% endif %}</p>
+    <dl class="facts">
+      <div><dt>Runs recorded</dt><dd>{{ pair.recorded }}</dd></div>
+      {% if pair.recorded %}<div><dt>Separate periods in them</dt><dd>{{ pair.separate }}</dd></div>{% endif %}
+      {% if pair.unscored %}<div><dt>Over, without a result</dt><dd>{{ pair.unscored }}</dd></div>{% endif %}
+      {% if pair.first_end %}<div><dt>{{ "Next" if pair.scored else "First" }} result</dt><dd>after {{ pair.first_end|day }}</dd></div>{% endif %}
+    </dl>
+    {% if pair.recorded > pair.separate %}<p class="sub muted">Runs a week apart share most of their days, so overlapping ones count once.</p>{% endif %}
+  </section>
+
+  {% if pair.runs %}
+  <section aria-labelledby="runs">
+    <h3 class="heading" id="runs">Run by run</h3>
+    <ul class="timeline run-log">
+      {% for r in pair.runs %}<li><span class="muted">{{ r.day|day }}</span><span><b>{{ r.status|capitalize }}</b>{% if r.reason %} <span class="muted">· {{ r.reason }}</span>{% endif %}</span></li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if pair.older %}
+  <section aria-labelledby="older">
+    <h3 class="heading" id="older">Kept apart</h3>
+    <p class="sub muted">Recorded before the mandate, the model or the limits changed, so not counted above.</p>
+    <ul class="plain-list">{% for line in pair.older %}<li>{{ line }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

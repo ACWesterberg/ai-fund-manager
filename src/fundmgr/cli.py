@@ -801,8 +801,8 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
 
     if not dry_run:
         # Shadow research is isolated from fills and uses the saved pre-trade book.
-        from fundmgr.engine.forward import record_forward, collect_forward
-        from fundmgr.engine.forward import variant_path
+        from fundmgr.engine.forward import (
+            GUIDANCE_PAIR, collect_forward, note_health, note_refusal, record_forward, variant_path)
         # The decision just traded on is the incumbent arm of every pair.
         production = {"decision": decision.model_copy(deep=True), "response": raw_response,
                       "votes": vote_counts, "sampling": sampling}
@@ -811,13 +811,16 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                                          incumbent=production)
             if shadow_path:
                 click.echo(f"\n  Forward comparison recorded: {shadow_path}")
+                note_health(store, run_id, GUIDANCE_PAIR, "recorded")
         except Exception as exc:
+            note_refusal(store, run_id, GUIDANCE_PAIR, exc)
             click.echo(f"  Forward comparison unavailable: {exc}", err=True)
         for variant in cfg.shadow.variants:
             vpath = variant_path(cfg, variant)
             if not vpath.exists():
                 click.echo(f"  Shadow variant {variant} not created yet — run "
                            f"`fund shadow-variant {variant}` before the next run.", err=True)
+                note_health(store, run_id, variant, "not_created")
                 continue
             try:
                 from fundmgr.engine.experiments import variant_snapshot
@@ -826,7 +829,9 @@ def _weekly_run(cfg, store, dry_run: bool, force_refresh: bool, skip_news: bool,
                     tickers, candidate_path=str(vpath), incumbent=production)
                 if shadow_path:
                     click.echo(f"  Forward comparison ({variant}) recorded: {shadow_path}")
+                    note_health(store, run_id, variant, "recorded")
             except Exception as exc:
+                note_refusal(store, run_id, variant, exc)
                 click.echo(f"  Forward comparison ({variant}) unavailable: {exc}", err=True)
         try:
             for result in collect_forward(cfg):

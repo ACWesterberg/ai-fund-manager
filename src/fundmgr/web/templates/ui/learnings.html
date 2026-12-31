@@ -1,0 +1,54 @@
+{# What the fund learned from its own outcomes, and the lessons that were retired. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+
+{% macro lesson_cards() %}
+{% if kinds|length > 2 and (rows|length > 4 or category) %}
+<form class="filter-row" method="get">
+  {% if retired %}<input type="hidden" name="show" value="retired">{% endif %}
+  {{ ui.select("category", "Kind of lesson", kinds, category) }}
+  <noscript><button class="ctl" type="submit">Show</button></noscript>
+</form>
+{% endif %}
+<div class="stack">
+  {% for l in rows %}
+  <article class="card lesson">
+    <p class="lesson-body">{{ l.body }}</p>
+    <p class="sub muted">{{ (l.by or l.label)|first_upper }} {{ "on" if retired else "· in force since" }} {{ l.since|date }}{% if l.since.year != this_year %} {{ l.since.year }}{% endif %}{% if l.runs %} · from {{ l.runs }} run{{ "" if l.runs == 1 else "s" }}{% endif %}</p>
+    {% if not retired and not l.in_prompt %}<p class="sub">Not in the prompt right now: there is only room for {{ learned.in_prompt }}.</p>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="narrow evidence-page">
+  {% if retired %}
+  <p class="muted">Replaced by a newer lesson or dropped when the lessons were tidied. The AI no longer sees them.</p>
+  {% if rows %}{{ lesson_cards() }}{% else %}{% call ui.empty("Nothing retired", "A lesson lands here when a better one replaces it.") %}{% endcall %}{% endif %}
+  {% else %}
+  <h2 class="lead">What the AI fund learned from its own outcomes</h2>
+  {% if learned.scored %}
+  <div class="tile-grid">
+    {% for label, value in (("Outcomes scored", learned.scored|money), ("Weeks of decisions", learned.weeks), ("Theses written", learned.thesis_pct ~ " %"), ("Lessons in force", learned.lessons|length)) %}
+    <div class="tile light"><span class="tile-sub">{{ label }}</span><span class="tile-value">{{ value }}</span></div>
+    {% endfor %}
+  </div>
+  <section class="card" aria-labelledby="held-or-paid">
+    <h3 class="row-title" id="held-or-paid">Held or merely paid</h3>
+    <p class="muted">{{ learned.paid_line or "None of the decisions scored so far paid." }}</p>
+    <div class="split-bar" aria-hidden="true">{% for s in learned.paid %}<span class="p-{{ s.key }}" style="flex-grow:{{ s.count }}" title="{{ s.label }}: {{ s.count }}"></span>{% endfor %}</div>
+    <ul class="split-legend">{% for s in learned.paid %}<li><i class="p-{{ s.key }}" aria-hidden="true"></i>{{ s.label }} <b>{{ s.count }}</b></li>{% endfor %}</ul>
+    <p class="sub muted">Paid means that what was bought or kept beat the index, and what was sold did not. These are the weekly runs’ decisions, without the stop and target reviews.</p>
+  </section>
+  {% else %}
+  {% call ui.empty("Too early", "No decision is old enough to be scored." ~ (" " ~ learned.pending ~ " are waiting for their result." if learned.pending else "")) %}{% endcall %}
+  {% endif %}
+  <section aria-labelledby="in-force">
+    <h3 class="heading lessons-head" id="in-force">Lessons in force</h3>
+    {% if rows %}{{ lesson_cards() }}{% else %}{% call ui.empty("No lessons yet", "They are written after a run, once enough outcomes have been scored.") %}{% endcall %}{% endif %}
+    {% if learned.retired %}{{ ui.link(learned.retired|length ~ " retired lesson" ~ ("" if learned.retired|length == 1 else "s"), ui_prefix ~ "/evidence/learnings?show=retired") }}{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

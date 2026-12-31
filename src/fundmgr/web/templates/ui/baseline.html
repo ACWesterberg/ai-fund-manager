@@ -1,0 +1,36 @@
+{# The paper book that follows the screener's rules without any AI. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+
+{% block content %}
+<div class="narrow evidence-page">
+  <p class="row evidence-label">{{ ui.money_tag("paper") }} <span class="sub muted">the yardstick for the AI fund</span></p>
+  {% if not base %}
+  {% call ui.empty("Not open yet", "The first weekday check opens this book with 100,000 SEK of paper money and buys what the rules pick.") %}{% endcall %}
+  {% else %}
+  <div>
+    <div class="figure-xl">{{ base.change|change }}</div>
+    {% if base.start %}<p class="muted">{{ base.start|day }} to {{ base.valued|day }}</p>{% endif %}
+    {% if compared %}<p class="sub muted">To {{ compared.end|day }}, when the AI fund was last valued: rules {{ compared.rules|change }} · AI fund {{ compared.fund|change }}{% if compared.index is not none %} · {{ compared.index_name }} {{ compared.index|change }}{% endif %}</p>{% endif %}
+  </div>
+  <div class="card">
+    <h3 class="row-title">The rule, in words</h3>
+    <ul class="rule-list">{% for line in base.rule %}<li>{{ line }}</li>{% endfor %}</ul>
+  </div>
+  <dl class="facts"><div><dt>Next rebalance</dt><dd>{{ base.next_text }}</dd></div></dl>
+  <section class="card" aria-labelledby="holdings">
+    <h3 class="row-title" id="holdings">{{ base.rows|length }} holding{{ "" if base.rows|length == 1 else "s" }}</h3>
+    <div class="holding-rows">
+      {% for r in base.rows %}
+      <div class="holding-row">
+        {{ ui.mono(r.ticker, r.name, "sm") }}
+        <span class="order-text"><b>{{ r.name }}</b>{% if r.why %}<span class="sub muted">when picked: {{ r.why }}</span>{% endif %}</span>
+        <b class="holding-value">{% if r.weight is not none %}{{ "%.1f"|format(r.weight) }} %{% else %}–{% endif %}</b>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="sub muted">Cash {{ base.cash|money }} SEK of paper money</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+{# Parts the Lab's pages share. #}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+
+{# One past run in a list. Real or paper is said in a word, never only by where it is. #}
+{% macro run_row(run, when) -%}
+<a class="holding-row lab-row" href="{{ ui_prefix }}/lab/run/{{ run.id }}">
+  <span class="failure-icon calm">{{ icon("flask") }}</span>
+  <span class="order-text"><b>{{ run.fund }}</b><span class="sub">{{ when(run)[:-6] }} · {{ run.amount|money }}</span></span>
+  <span class="lab-state">
+    {%- if run.sleeve %}{{ ui.money_tag("paper" if run.sleeve.kind == "paper" else "real", inline=True) }}<span class="sub muted">{{ run.sleeve.name }}</span>
+    {%- else %}<span class="sub muted">{{ run.tag }}</span>{% endif -%}
+  </span>
+</a>
+{%- endmacro %}

@@ -7,6 +7,9 @@ at a time: these runs are LLM-cost-bearing and the Pi doesn't need a queue.
 """
 from __future__ import annotations
 
+import json
+import logging
+import os
 import threading
 import time
 import uuid
@@ -18,11 +21,14 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 
 from fundmgr import regions, styles
+from fundmgr.engine import whatif as engine
 from fundmgr.web import nav
 from fundmgr.engine.whatif import (
     MAX_RUNS, MAX_STYLE_BRIEF, MODEL_OPTIONS, generate_whatif, list_profiles,
     list_results, promote_to_sleeve,
 )
+
+logger = logging.getLogger(__name__)
 
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _jinja_env = Environment(loader=FileSystemLoader(str(_TEMPLATES_DIR)), autoescape=True)
@@ -30,10 +36,18 @@ nav.install(_jinja_env)
 
 router = APIRouter(prefix="/whatif")
 
-# Single-slot job registry. Survives page reloads (module-level), not restarts —
-# completed results are on disk either way via engine.whatif.
+# Single-slot job registry. The last job is also written to disk without its
+# result, so a restart leaves a job that says it was cut short, with its settings.
 _job_lock = threading.Lock()
-_job: dict | None = None  # {id, status: running|done|error, params, result, error, started}
+# {id, status: running|done|error|stopped, params, result, run_id, error, started,
+#  finished, stage, done, total}
+_job: dict | None = None
+LAST_JOB = "last-job.json"
+CUT_SHORT = "The server restarted while it was running."
+
+
+class GenerationStopped(Exception):
+    """Raised inside a generation whose job was stopped, to abandon it."""
 
 
 MAX_CAPITAL_SEK = 1_000_000_000  # sanity ceiling on the amount being placed
@@ -66,8 +80,60 @@ class GenerateRequest(BaseModel):
     style_brief: str = Field(default="", max_length=MAX_STYLE_BRIEF)
 
 
+def _keep(job: dict) -> None:
+    """Best effort: a job that cannot be written down still runs."""
+    try:
+        engine.write_json(engine.WHATIF_DIR / LAST_JOB,
+                          {**{k: v for k, v in job.items() if k != "result"}, "pid": os.getpid()})
+    except Exception as exc:
+        logger.warning("What-if: could not write the job down: %s", exc)
+
+
+def _alive(pid: object) -> bool:
+    try:
+        os.kill(int(pid), 0)  # type: ignore[call-overload]
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
+def last_job() -> dict | None:
+    """The job in the slot, or the last one there was, without its result."""
+    with _job_lock:
+        if _job:
+            return {k: v for k, v in _job.items() if k != "result"}
+    try:
+        job = json.loads((engine.WHATIF_DIR / LAST_JOB).read_text())
+        # Written by this process means by an earlier life of it: _job is empty.
+        if job["status"] == "running" and (job.get("pid") == os.getpid() or not _alive(job.get("pid"))):
+            job.update(status="error", error=CUT_SHORT)
+        return job
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _update(job_id: str, **changes) -> bool:
+    """Change a job that is still running. False when it was stopped or replaced."""
+    with _job_lock:
+        if not _job or _job["id"] != job_id or _job["status"] != "running":
+            return False
+        _job.update(changes)
+        _keep(_job)
+    return True
+
+
+def stop_job(job_id: str) -> bool:
+    """Stop a running generation: the slot is free at once and its result is not kept."""
+    return _update(job_id, status="stopped", finished=time.time())
+
+
 def _run_job(job_id: str, req: GenerateRequest) -> None:
-    global _job
+    def progress(stage: str, done: int, total: int) -> None:
+        if not _update(job_id, stage=stage, done=done, total=total):
+            raise GenerationStopped
+
     try:
         result = generate_whatif(
             config_name=req.profile,
@@ -84,14 +150,13 @@ def _run_job(job_id: str, req: GenerateRequest) -> None:
             style_targets=req.style_targets,
             style_tolerance_pct=req.style_tolerance_pct,
             style_brief=req.style_brief,
+            progress=progress,
         )
-        with _job_lock:
-            if _job and _job["id"] == job_id:
-                _job.update(status="done", result=result)
+        _update(job_id, status="done", result=result, run_id=result.get("id"), finished=time.time())
+    except GenerationStopped:
+        logger.info("What-if: job %s was stopped", job_id)
     except Exception as e:
-        with _job_lock:
-            if _job and _job["id"] == job_id:
-                _job.update(status="error", error=str(e))
+        _update(job_id, status="error", error=str(e), finished=time.time())
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -115,8 +180,8 @@ def whatif_page(request: Request):
     ))
 
 
-@router.post("/api/generate")
-def api_generate(req: GenerateRequest):
+def start_job(req: GenerateRequest) -> str:
+    """Check the request and start it. Raises HTTPException, 409 while one is running."""
     global _job
     valid_profiles = {p["config"] for p in list_profiles()}
     if req.profile not in valid_profiles:
@@ -149,11 +214,22 @@ def api_generate(req: GenerateRequest):
             "params": req.model_dump(),
             "result": None,
             "error": None,
+            "run_id": None,
             "started": time.time(),
+            "finished": None,
+            "stage": None,
+            "done": 0,
+            "total": 0,
         }
+        _keep(_job)
 
     threading.Thread(target=_run_job, args=(job_id, req), daemon=True).start()
-    return {"job_id": job_id}
+    return job_id
+
+
+@router.post("/api/generate")
+def api_generate(req: GenerateRequest):
+    return {"job_id": start_job(req)}
 
 
 @router.get("/api/jobs/{job_id}")
@@ -163,11 +239,12 @@ def api_job_status(job_id: str):
             raise HTTPException(status_code=404, detail="Unknown job")
         return {
             "id": _job["id"],
-            "status": _job["status"],
+            # This page knows running, done and error only.
+            "status": "error" if _job["status"] == "stopped" else _job["status"],
             "params": _job["params"],
             "elapsed_s": round(time.time() - _job["started"], 1),
             "result": _job["result"],
-            "error": _job["error"],
+            "error": "Stopped" if _job["status"] == "stopped" else _job["error"],
         }
 
 

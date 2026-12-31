@@ -79,7 +79,7 @@ def decline(view: t.Today, item: t.Item, reason: str) -> Result:
 
 
 def seen(view: t.Today, item: t.Item, reason: str) -> Result:
-    if item.source not in ("report", "horizon"):
+    if item.source not in ("report", "horizon", "lab"):
         raise Refused(GONE)
     t.save_state(view.books[0].store, item.id, {"state": "seen", **_snapshot(item)}, view.now)
     return Result(f"{item.title}: seen", undo=True)

@@ -116,7 +116,7 @@ class Item:
     sek: float | None = None
     is_order: bool = False
     placed_at: datetime | None = None
-    source: str = ""              # review | plan | account | line | broker | horizon | plans | report
+    source: str = ""              # review | plan | account | line | broker | horizon | plans | report | lab
     data: dict = field(default_factory=dict)
 
     @property
@@ -1083,6 +1083,8 @@ def build(now: datetime | None = None, account: str = "", period: str = "1M") ->
                      lambda: _fund_plan(fund, states, now, asked), [])
     items += attempt("broker", "the Montrose snapshot", lambda: _broker_rows(cfg, fund), [])
     items += attempt("reports", "the report calendar", lambda: _coming(fund, states, today), [])
+    from fundmgr.web import lab  # reads this module, so not at the top
+    items += attempt("lab", "the Lab", lambda: lab.today_items(states, now), [])
     near += attempt("stops", "the fund’s stops", lambda: _fund_near(fund), [])
     for book in books[1:]:
         trades = attempt(f"trades-{book.key}", f"{book.label}’s suggested trades",

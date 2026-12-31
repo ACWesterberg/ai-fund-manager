@@ -298,9 +298,14 @@ def _report_sheet(item: t.Item, view: t.Today) -> dict:
     return out
 
 
+def _lab_sheet(item: t.Item, view: t.Today) -> dict:
+    return {"text": item.data["line"], "icon": "flask", "buttons": [_action("seen", "Seen")],
+            "link": {"label": item.data["label"], "href": item.data["url"]}}
+
+
 _BUILDERS = {"review": _review_sheet, "plan": _plan_sheet, "account": _account_sheet,
              "line": _line_sheet, "broker": _broker_sheet, "failure": _failure_sheet,
-             "horizon": _horizon_sheet, "plans": _plans_sheet, "report": _report_sheet}
+             "horizon": _horizon_sheet, "plans": _plans_sheet, "report": _report_sheet, "lab": _lab_sheet}
 
 
 def sheet_for(view: t.Today, item_id: str) -> dict:

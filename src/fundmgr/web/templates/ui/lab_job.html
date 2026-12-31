@@ -1,0 +1,41 @@
+{# A generation while it runs, or how it failed. ui.js fetches this page again and
+   swaps the live part; without JavaScript the page reloads itself. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% block head %}{% if job.state == "running" %}<noscript><meta http-equiv="refresh" content="10"></noscript>{% endif %}{% endblock %}
+{% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Close">{{ icon("close") }}</a>{% endblock %}
+{% block content %}
+<div class="narrow lab-page">
+{% if job.state == "running" %}
+  <div class="lab-page" data-live="{{ job.id }}-{{ job.state }}">
+    <div>
+      <h2 class="verdict">Running, {{ job.words }}</h2>
+      <p class="muted">Started {{ started }} · {{ job.left }}</p>
+    </div>
+    <div class="bar-track progress lab-progress" role="progressbar" aria-label="{{ job.words }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ job.percent }}"><span style="width:{{ job.percent }}%"></span></div>
+    <ol class="lab-steps-list">
+      {% for s in job.steps %}<li class="{{ s.state }}"{% if s.state == "now" %} aria-current="step"{% endif %}><i aria-hidden="true">{% if s.state == "done" %}{{ icon("check", 16) }}{% endif %}</i><span>{{ s.words }}{% if s.state == "done" %}<span class="visually-hidden">, done</span>{% endif %}</span></li>
+      {% endfor %}
+    </ol>
+  </div>
+  <div class="card stack"><b class="row-title">You can leave this page</b>
+    <p class="muted">It keeps running. “{{ job.title }} ready” appears in Today when it is done.</p></div>
+  <div class="action-row lab-steps">
+    {{ ui.button("Leave", "dark", href=back, tall=True) }}
+    <form method="post" action="{{ ui_prefix }}/lab/job"><input type="hidden" name="job_id" value="{{ job.id }}"><button class="btn soft block tall" type="submit">Stop</button></form>
+  </div>
+  <p class="sub muted lab-foot">Stopping stores nothing. Questions already sent to the model cannot be taken back</p>
+{% else %}
+  <div>
+    <h2 class="verdict">It failed</h2>
+    <p class="muted">Started {{ started }} · nothing was stored</p>
+  </div>
+  {{ ui.warn_box("Why:", job.error or "It gave no reason.") }}
+  <div class="action-row">
+    {{ ui.button("Try again", "dark", href=job.again, tall=True) }}
+    {{ ui.button("Back to the Lab", "soft", href=back, tall=True) }}
+  </div>
+{% endif %}
+</div>
+{% endblock %}

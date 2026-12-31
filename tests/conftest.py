@@ -34,6 +34,17 @@ def no_live_llm_calls(monkeypatch):
     monkeypatch.setattr(client, "call_llm", _refuse)
 
 
+@pytest.fixture(autouse=True)
+def no_real_lab_runs(tmp_path, monkeypatch):
+    """Today and the Lab list the stored What-If results: never the developer's own,
+    and never the job another test left in the slot."""
+    from fundmgr.engine import whatif
+    from fundmgr.web import whatif as web_whatif
+
+    monkeypatch.setattr(whatif, "WHATIF_DIR", tmp_path / "whatif-results")
+    monkeypatch.setattr(web_whatif, "_job", None)
+
+
 @pytest.fixture
 def alias_file() -> Path:
     """The isolated alias file for the current test."""

@@ -1,0 +1,115 @@
+{# Four steps with no memory on the server: every step carries the others as hidden
+   fields, so Back, a reload and "Re-run" are all just an address. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Close">{{ icon("close") }}</a>{% endblock %}
+
+{% macro error(name) %}{% if setup.errors[name] %}<p class="field-error" id="{{ name }}-error">{{ icon("warn", 16) }} {{ setup.errors[name] }}</p>{% endif %}{% endmacro %}
+{% macro invalid(name) %}{% if setup.errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}{% endmacro %}
+{% macro choice(name, value, title, line="") %}
+<label class="card choice"><input type="radio" name="{{ name }}" value="{{ value }}"{% if setup["values"][name] == value %} checked{% endif %}>
+  <span class="order-text"><b>{{ title }}</b>{% if line %}<span class="sub">{{ line }}</span>{% endif %}</span></label>
+{% endmacro %}
+{% macro check(name, title, line) %}
+<input type="hidden" name="{{ name }}" value="no">
+<label class="choice check"><input type="checkbox" name="{{ name }}" value="yes"{% if setup["values"][name] == "yes" %} checked{% endif %}>
+  <span class="order-text"><b>{{ title }}</b><span class="sub">{{ line }}</span></span></label>
+{% endmacro %}
+{% macro mix(kind, key, heading, note) %}
+<fieldset class="mix-set" data-mix="{{ kind }}">
+  <legend class="heading">{{ heading }}</legend>
+  <p class="sub muted">{{ note }}</p>
+  <label class="mix-tolerance sub muted">Tolerance, both ways
+    <span class="stepper-field small"><input name="{{ kind }}_tolerance" value="{{ setup['values'][kind ~ '_tolerance'] }}" inputmode="decimal" autocomplete="off" data-tolerance{{ invalid(kind ~ "_tolerance") }}><span class="unit">%</span></span></label>
+  {{ error(kind ~ "_tolerance") }}
+  {% for row in setup.mix(kind) %}
+  <div class="mix-row" data-bucket>
+    <div class="row-between">
+      <label for="f-{{ row.name }}">{{ row.label }}</label>
+      <span class="row"><span class="sub muted" data-band-words>{{ row.words }}</span>
+        <span class="stepper-field small"><input id="f-{{ row.name }}" name="{{ row.name }}" value="{{ row.text }}" inputmode="decimal" autocomplete="off" placeholder="any" data-share{{ invalid(row.name) }}><span class="unit">%</span></span></span>
+    </div>
+    <div class="mix-slide" data-needs-js hidden>
+      <span class="mix-track" aria-hidden="true"><i class="mix-band" style="left:{{ row.low }}%;width:{{ row.width }}%"></i><i class="mix-fill" style="width:{{ [row.value or 0, 100]|min }}%"></i></span>
+      <input type="range" min="0" max="100" step="5" value="{{ row.value or 0 }}" aria-label="{{ row.label }}, percent">
+    </div>
+    {{ error(row.name) }}
+  </div>
+  {% endfor %}
+  <p class="sub muted" data-total aria-live="polite">{{ setup.total(kind) }}</p>
+  {{ error(key) }}
+</fieldset>
+{% endmacro %}
+
+{% block content %}
+<div class="narrow editor">
+{% if not setup %}
+  {% call ui.empty("No fund profile to use", "A generation borrows a fund’s mandate and list of stocks, and none could be read.") %}{% endcall %}
+{% else %}
+  {% set last = setup.step == steps|length %}
+  <div>
+    <div class="step-bar" aria-hidden="true">{% for s in steps %}<i{% if loop.index <= setup.step %} class="on"{% endif %}></i>{% endfor %}</div>
+    <p class="sub muted step-words">Step {{ setup.step }} of {{ steps|length }} · {{ steps[setup.step - 1] }}</p>
+  </div>
+  {% if setup.problem %}{{ ui.warn_box("Not started.", setup.problem) }}{% endif %}
+  {% if setup.summary() %}
+  <dl class="card facts">{% for label, value in setup.summary() %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+  {% endif %}
+  <form method="{{ 'post' if last else 'get' }}" action="{{ ui_prefix }}/lab/new" data-lab-form>
+    {% for name, value in setup.carried %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+
+    {% if setup.step == 1 %}
+    <input type="hidden" name="chosen_for" value="{{ setup.profile.config }}">
+    <fieldset class="stack"><legend class="heading">Which fund’s way of choosing?</legend>
+      {% for p in profiles %}{{ choice("profile", p.config, p.name, p.model ~ " · " ~ p.capital|money ~ " SEK") }}{% endfor %}
+      {{ error("profile") }}
+    </fieldset>
+    <label class="field-label" for="f-amount">Amount in SEK</label>
+    <input class="field" id="f-amount" name="amount" value="{{ setup['values'].amount }}" inputmode="numeric" autocomplete="off" placeholder="the fund’s own amount"{{ invalid("amount") }}>
+    {{ error("amount") }}<p class="sub muted">Empty uses the amount shown beside the fund. It starts from cash and holds nothing.</p>
+
+    {% elif setup.step == 2 %}
+    <fieldset class="stack"><legend class="heading">Model</legend>
+      {% if not setup["values"].model %}{{ choice("model", "", setup.model_label, "the fund’s own") }}{% endif %}
+      {% for value, label in models %}{{ choice("model", value, label, "the fund’s own" if value.endswith("/" ~ setup.profile.default_model) else "") }}{% endfor %}
+      {{ error("model") }}
+    </fieldset>
+    <fieldset class="stack"><legend class="heading">Runs</legend>
+      <div class="pick-row">{% for n in range(1, max_runs + 1) %}<label class="pick"><input type="radio" name="runs" value="{{ n }}"{% if setup["values"].runs == n|string %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</div>
+      {{ error("runs") }}
+      <p class="sub muted">The same question is asked this many times, and a name is kept when more than half of the answers agree.</p>
+    </fieldset>
+
+    {% elif setup.step == 3 %}
+    {{ mix("region", "regions", "Regions", "Percent of the whole amount. Empty is free, 0 leaves the region out.") }}
+    {{ mix("style", "styles", "Style", "Read from company figures. A name without them counts toward no style, so a share can be higher than it says.") }}
+    <p class="sub muted">The upper end is held to. The lower end is only asked for, and a run that falls short says so.</p>
+    <label class="field-label" for="f-brief">Anything else to lean toward</label>
+    <textarea class="field area" id="f-brief" name="brief" rows="3" maxlength="{{ max_brief }}" placeholder="For example: fewer banks, more dividends"{{ invalid("brief") }}>
+{{ setup["values"].brief }}</textarea>
+    {{ error("brief") }}
+
+    {% else %}
+    <fieldset class="stack"><legend class="heading">How fast to buy</legend>
+      {{ choice("deploy", "full", "All now", "The whole amount is put to work at once") }}
+      {{ choice("deploy", "staged", "In stages", "At most " ~ "%g"|format(setup.profile.staged_turnover_pct) ~ " % of the amount in this first round") }}
+    </fieldset>
+    <fieldset class="card lab-checks"><legend class="visually-hidden">What to include</legend>
+      {{ check("refresh", "Fresh prices and news", "Takes longer. Without it, the prices already stored are used") }}
+      {{ check("macro", "Macro picture", "Rates, currencies and the market as a whole") }}
+      {{ check("plan", "Monitoring plan", "Asks for a kill criterion, a target and an add criterion per name. Needed for a sleeve that is to be watched") }}
+    </fieldset>
+    {% if setup.small %}{{ ui.warn_box("A small amount.", setup.small) }}{% endif %}
+    {% if setup.request %}<p class="sub muted editor-note">Asks {{ setup.model_label }} {{ "once" if setup.request.n_runs == 1 else setup.request.n_runs ~ " times" }}{% if usual %} · usually {{ usual }}{% endif %} · buys nothing</p>{% endif %}
+    {% endif %}
+
+    <div class="action-row lab-steps">
+      {% if last %}<button class="btn primary tall" type="submit">Generate</button>
+      {% else %}<button class="btn dark tall" type="submit" name="step" value="{{ setup.step + 1 }}">Next · {{ next_labels[setup.step - 1] }}</button>{% endif %}
+      {% if setup.step > 1 %}<button class="btn soft tall" type="submit" name="step" value="{{ setup.step - 1 }}" formmethod="get" formnovalidate>Back</button>{% endif %}
+    </div>
+  </form>
+{% endif %}
+</div>
+{% endblock %}

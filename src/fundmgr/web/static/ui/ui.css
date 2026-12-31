@@ -590,6 +590,91 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
 .editor-note, .confirm-note { text-align: center; }
 .revise > summary { list-style: none; cursor: pointer; }
 .revise > summary::-webkit-details-marker { display: none; }
+
+/* ── Lab ──────────────────────────────────────────────────────────────────── */
+.lab-page { display: flex; flex-direction: column; gap: var(--space-5); }
+.lab-page > div > .muted { margin-top: 2px; }
+.lab-rows { margin-top: var(--space-2); padding: 0 var(--space-4); }
+.lab-row { min-height: 64px; }
+.lab-row .failure-icon { border-radius: var(--radius-tag); }
+.lab-state { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 45%; text-align: right; }
+.lab-state .sub { overflow-wrap: anywhere; }
+.lab-foot { text-align: center; }
+.lab-steps > :last-child:not(:first-child) { flex: 0 0 auto; min-width: 96px; }
+.lab-words .insight { align-items: flex-start; }
+.lab-meta { flex-wrap: wrap; margin-bottom: calc(-1 * var(--space-3)); }
+.lab-mixes { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.lab-mixes h3 { font-weight: 400; }
+.lab-mixes h3:not(:first-child) { margin-top: var(--space-2); }
+.lab-bar > .lab-band { background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 0; }
+.lab-bar > .lab-got { top: 3px; bottom: 3px; background: var(--control); }
+.lab-bar > .lab-tick { top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.lab-holding + .lab-holding { border-top: 1px solid var(--line); }
+.lab-holding > summary { list-style: none; cursor: pointer; }
+.lab-holding > summary::-webkit-details-marker { display: none; }
+.lab-holding > summary .icon { flex: none; color: var(--ink-muted); }
+.lab-holding[open] > summary .icon { transform: rotate(180deg); }
+.lab-why { padding: 0 0 var(--space-4); overflow-wrap: anywhere; }
+.lab-notes { margin-top: var(--space-2); overflow-wrap: anywhere; }
+.lab-progress > span { background: var(--accent); }
+.lab-steps-list { margin: 0; padding: 0; list-style: none; }
+.lab-steps-list li { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; color: var(--ink-muted); }
+.lab-steps-list i {
+  width: 24px; height: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong);
+}
+.lab-steps-list .done { color: var(--ink); }
+.lab-steps-list .done i { background: var(--control); color: var(--on-control); box-shadow: none; }
+.lab-steps-list .now { color: var(--ink); font-weight: 600; }
+.lab-steps-list .now i { box-shadow: inset 0 0 0 3px var(--accent); }
+
+/* The form: thin step bar, choice cards, and the mix rows. */
+.step-bar { display: flex; gap: 6px; }
+.step-bar i { flex: 1; height: 4px; border-radius: 2px; background: var(--track); }
+.step-bar i.on { background: var(--accent); }
+.step-words { margin-top: var(--space-2); }
+.lab-page fieldset, .editor fieldset, .confirm-sheet fieldset { margin: 0; min-width: 0; }
+.editor fieldset:not(.card), .confirm-sheet fieldset { padding: 0; border: 0; }
+.editor legend.heading { padding: 0; margin-bottom: var(--space-2); }
+.confirm-sheet legend { padding: 0; margin-bottom: var(--space-2); }
+.choice { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; cursor: pointer; }
+.choice .order-text { flex: 1; }
+.choice input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); }
+.choice.card:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice.check + input + .choice.check { border-top: 1px solid var(--line); }
+.choice.check { padding: var(--space-2) 0; }
+.lab-checks { padding: 0 var(--space-4); }
+.pick-row { display: flex; gap: var(--space-2); }
+.pick { position: relative; flex: 1; cursor: pointer; }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pick span {
+  display: flex; align-items: center; justify-content: center; height: 48px; font-weight: 600;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--field);
+}
+.pick input:checked + span { background: var(--control); border-color: var(--control); color: var(--on-control); }
+.pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mix-set + .mix-set { margin-top: var(--space-4); }
+.mix-tolerance { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-2); }
+.stepper-field.small { flex: none; width: 92px; height: 44px; }
+.stepper-field.small input { font-size: 16px; line-height: 22px; text-align: right; }
+.stepper-field.small input::placeholder { color: var(--ink-muted); font-weight: 400; }
+.mix-row { padding: var(--space-2) 0; }
+.mix-row + .mix-row { border-top: 1px solid var(--line); }
+.mix-slide { position: relative; height: 44px; }
+/* The thumb's centre travels 14px short of each end, so the bar does too. */
+.mix-track { position: absolute; left: 14px; right: 14px; top: 19px; height: 6px; }
+.mix-track::before { content: ""; position: absolute; inset: 0 -14px; border-radius: 3px; background: var(--track); }
+.mix-track i { position: absolute; top: 0; bottom: 0; left: 0; }
+.mix-band { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.mix-fill { margin-left: -14px; padding-left: 14px; box-sizing: content-box; border-radius: 3px 0 0 3px; background: var(--accent); }
+.mix-slide.unset .mix-fill { display: none; }
+.mix-slide input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: pan-y; }
+.mix-slide input::-webkit-slider-runnable-track { background: none; }
+.mix-slide input::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; border: 3px solid var(--accent); border-radius: 50%; background: var(--sheet); }
+.mix-slide input::-moz-range-thumb { box-sizing: border-box; width: 28px; height: 28px; border: 3px solid var(--accent); border-radius: 50%; background: var(--sheet); }
+.mix-slide.unset input::-webkit-slider-thumb { border-color: var(--line-strong); }
+.mix-slide.unset input::-moz-range-thumb { border-color: var(--line-strong); }
+.mix-set.too-much [data-total] { color: var(--warn); font-weight: 600; }
 [hidden] { display: none !important; }
 
 /* ── Desktop: left rail, wider band, right panel ──────────────────────────────

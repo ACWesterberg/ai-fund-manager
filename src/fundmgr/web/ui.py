@@ -3,9 +3,10 @@
 Built in slices. Today is real: what waits on the owner, read in `web/today.py`,
 opened in `web/today_sheet.py` and acted on in `web/today_actions.py`. So is
 Portfolio (`web/portfolio.py`), with a page per holding (`web/holding.py`) and its
-plan editor (`web/plan_editor.py`), and Evidence (`web/evidence.py`) with its
-experiments, the rules-only baseline and the learnings. The other main pages are
-placeholders that say what will fill them; `/ui/kit` shows every component on the
+plan editor (`web/plan_editor.py`), Evidence (`web/evidence.py`) with its
+experiments, the rules-only baseline and the learnings, and the Lab (`web/lab.py`),
+which starts its generations through the old page's job slot (`web/whatif.py`). More
+is a placeholder that says what will fill it; `/ui/kit` shows every component on the
 real tokens. See `redesign/` for the design it is built from.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import hashlib
 import secrets
 import zlib
 from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -22,8 +24,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
-from fundmgr.web import auth, evidence, holding, plan_editor, portfolio, today_actions, today_sheet
+from fundmgr.web import auth, evidence, holding, lab, plan_editor, portfolio, today_actions, today_sheet
 from fundmgr.web import today as today_view
+from fundmgr.web import whatif as lab_jobs
 
 WEB_DIR = Path(__file__).parent
 TEMPLATES_DIR = WEB_DIR / "templates"
@@ -41,10 +44,6 @@ NAV: tuple[tuple[str, str, str, str], ...] = (
 
 # What each main page will hold, said on its placeholder until its slice is built.
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "lab": {
-        "what": "What-If runs and the experiments running beside the fund.",
-        "old_path": "/whatif", "old_label": "What-If Lab",
-    },
     "more": {
         "what": "Trades, universe, prompt, archive and account settings.",
         "old_path": "/", "old_label": "the current dashboard",
@@ -390,6 +389,155 @@ def learnings_page(show: str = "", category: str = "") -> HTMLResponse:
                   learned=learned, retired=retired, kinds=kinds, category=category,
                   this_year=evidence.today().year,
                   rows=[r for r in rows if category in ("", r["category"])])
+
+
+def _lab_when(run: lab.Run) -> str:
+    if not run.created:
+        return ""
+    at = run.created.astimezone(today_view.LOCAL)
+    year = "" if at.year == evidence.today().year else f" {at.year}"
+    return f"{today_view.ui_charts.day_label(at.date())}{year} {at:%H:%M}"
+
+
+def _lab_page(template: str, title: str, back: str = lab.PREFIX, **context: object) -> HTMLResponse:
+    return render(f"ui/{template}.html", active="lab", title=title, back=back,
+                  nav_count=today_view.build().nav_count, when=_lab_when, sleeve_url=lab.sleeve_url, **context)
+
+
+@router.get("/lab", response_class=HTMLResponse)
+def lab_page(done: str = "") -> HTMLResponse:
+    runs = lab.past_runs()
+    job, now = lab.job(runs), datetime.now(timezone.utc)
+    running = job if job and job.state == "running" else None
+    failed = job if job and job.state == "error" and now - job.started < timedelta(days=lab.READY_DAYS) else None
+    promoted = sum(r.sleeve is not None for r in runs)
+    tiles = [
+        {"icon": "spark", "label": "Running", "value": running.title if running else "None",
+         "sub": f"{running.words} · {int((now - running.started).total_seconds() // 60)} min" if running
+         else "one at a time", "href": f"{lab.PREFIX}/{'job' if running else 'new'}"},
+        {"icon": "flask", "label": "Past runs", "value": len(runs),
+         "sub": f"{promoted} promoted" if promoted else "none promoted", "href": f"{lab.PREFIX}/runs"}]
+    return _lab_page("lab", "Lab", tiles=tiles, running=running, failed=failed, runs=runs[:5],
+                     every=len(runs), done=_DONE.pop(done, None))
+
+
+@router.get("/lab/runs", response_class=HTMLResponse)
+def lab_runs_page() -> HTMLResponse:
+    return _lab_page("lab_runs", "Past runs", runs=lab.past_runs())
+
+
+def _lab_form(setup: lab.Setup | None, status: int = 200) -> HTMLResponse:
+    context: dict[str, object] = {}
+    if setup and setup.step == 1:
+        context["profiles"] = lab.profiles()
+    if setup and setup.step == len(lab.STEPS) and setup.request:
+        usual = lab.usual_seconds(lab.past_runs(), setup.model_id, setup.request.n_runs)
+        context["usual"] = lab.took(usual) if usual else ""
+    page = _lab_page("lab_new", "New generation", setup=setup, steps=lab.STEPS, next_labels=lab.NEXT_LABELS,
+                     models=lab.models(), max_runs=lab.engine.MAX_RUNS, max_brief=lab.engine.MAX_STYLE_BRIEF,
+                     **context)
+    page.status_code = status
+    return page
+
+
+@router.get("/lab/new", response_class=HTMLResponse)
+def lab_new_page(request: Request) -> HTMLResponse:
+    sent = dict(request.query_params)
+    step = sent.get("step", "")
+    return _lab_form(lab.read_form(sent, int(step) if step in ("1", "2", "3", "4") else 1))
+
+
+@router.post("/lab/new")
+async def lab_start(request: Request) -> Response:
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    return await run_in_threadpool(_lab_start, form)
+
+
+def _lab_start(form: dict[str, str]) -> Response:
+    setup = lab.read_form(form, len(lab.STEPS))
+    if setup is None or setup.request is None:
+        return _lab_form(setup, 400)
+    try:
+        lab_jobs.start_job(setup.request)
+    except HTTPException as exc:
+        setup.problem = ("Another generation is running. Wait for it, or stop it first."
+                         if exc.status_code == 409 else str(exc.detail))
+        return _lab_form(setup, exc.status_code)
+    return RedirectResponse(f"{lab.PREFIX}/job", status_code=303)
+
+
+@router.get("/lab/job", response_class=HTMLResponse)
+def lab_job_page() -> Response:
+    job = lab.job()
+    if job and job.state == "done" and job.run_id and lab.find_run(job.run_id):
+        return RedirectResponse(f"{lab.PREFIX}/run/{job.run_id}", status_code=303)
+    if job is None or job.state not in ("running", "error"):
+        return RedirectResponse(lab.PREFIX, status_code=303)
+    return _lab_page("lab_job", job.title, job=job,
+                     started=f"{job.started.astimezone(today_view.LOCAL):%H:%M}")
+
+
+@router.post("/lab/job")
+def lab_stop(job_id: str = Form("")) -> RedirectResponse:
+    said = _say("Stopped. Nothing was stored." if lab_jobs.stop_job(job_id)
+                else "It was already done, so there was nothing to stop.")
+    return RedirectResponse(f"{lab.PREFIX}?done={said}", status_code=303)
+
+
+def _lab_run(run_id: str) -> lab.Run:
+    run = lab.find_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404)
+    return run
+
+
+def _lab_run_page(request: Request, run: lab.Run, promotion: lab.Promotion | None = None,
+                  refused: str = "", every: bool = False, done: str = "") -> HTMLResponse:
+    headline, line = lab.verdict(run)
+    return _lab_page(
+        "lab_run", run.title, run=run, headline=headline, line=line, every=every, promotion=promotion,
+        mixes=[m for m in (("Regions", lab.mix_rows(run, "regions")), ("Style", lab.mix_rows(run, "styles"))) if m[1]],
+        facts=lab.facts(run), cautions=lab.cautions(run), words=lab.holding_words, quote=lab.quote,
+        again=lab.again_url(run), refused=refused, max_name=lab.MAX_NAME,
+        ask_password=promotion is not None and not auth.recently_confirmed(request),
+        done=_DONE.pop(done, None))
+
+
+@router.get("/lab/run/{run_id}", response_class=HTMLResponse)
+def lab_run_page(request: Request, run_id: str, promote: str = "", done: str = "",
+                 show: str = "") -> HTMLResponse:
+    run = _lab_run(run_id)
+    opened = lab.Promotion(name=run.title) if promote and run.buys and not run.sleeve else None
+    return _lab_run_page(request, run, opened, every=show == "all", done=done)
+
+
+@router.post("/lab/run/{run_id}/promote")
+async def lab_promote(request: Request, run_id: str) -> Response:
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    return await run_in_threadpool(_lab_promote, request, run_id, form)
+
+
+def _lab_promote(request: Request, run_id: str, form: dict[str, str]) -> Response:
+    run = _lab_run(run_id)
+    page = f"{lab.PREFIX}/run/{run.id}"
+    if run.sleeve:
+        return RedirectResponse(f"{page}?done={_say('This run is already a sleeve.')}", status_code=303)
+    promotion = lab.read_promotion(run, form)
+    asked = not auth.recently_confirmed(request)
+    refused = ""
+    if not promotion.errors and asked:
+        refused = auth.check_password(request, form.get("password", ""))
+    if promotion.errors or refused:
+        return _lab_run_page(request, run, promotion, refused)
+    try:
+        said = lab.promote(run.id, promotion)
+    except Exception as exc:  # a price feed or the disk: the sheet says what, the run is untouched
+        promotion.problem = str(exc)[:300] or "The book could not be written."
+        return _lab_run_page(request, run, promotion)
+    response = RedirectResponse(f"{page}?done={_say(said)}", status_code=303)
+    if asked:
+        auth.remember_confirmation(request, response)
+    return response
 
 
 @router.get("/{page}", response_class=HTMLResponse)

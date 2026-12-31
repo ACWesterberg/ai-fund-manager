@@ -19,6 +19,14 @@
     <span class="order-text"><b>{{ i.title }}</b><span class="sub">{{ i.sub }}</span></span>
   </a>
 </div>
+{%- elif i.source == "lab" -%}
+<div class="card order-card{{ ' selected' if selected else '' }}">
+  <a class="order-link" href="{{ today_url(view, i.id) }}">
+    <span class="failure-icon calm">{{ icon("flask") }}</span>
+    <span class="order-text"><b>{{ i.title }}</b><span class="sub">{{ i.sub }}</span></span>
+  </a>
+  <span class="order-age">{{ i.age }}</span>
+</div>
 {%- else -%}
 {{ ui.order_card(i.ticker or i.book.key, i.name or i.book.label, i.title, i.sub, i.age, i.action, i.action_label,
    href=today_url(view, i.id), selected=selected, kind=i.action_kind,

@@ -1,0 +1,118 @@
+{# One generation: did it land inside the mix, what it would hold, and why. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% set here_url = ui_prefix ~ "/lab/run/" ~ run.id %}
+
+{% macro lab_actions() %}
+<div class="action-row lab-steps">
+  {% if run.sleeve %}{{ ui.button("Open the sleeve", "dark", href=sleeve_url(run.sleeve), tall=True) }}
+  {% elif run.buys %}{{ ui.button("Promote…", "dark", href=here_url ~ "?promote=1", tall=True) }}{% endif %}
+  {{ ui.button("Re-run", "soft", href=again, tall=True) }}
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="evidence">
+  <section class="lab-page" aria-labelledby="headline">
+    <p class="row lab-meta"><span class="sub muted">Lab · {{ when(run) }} · {{ run.n_runs }} run{{ "" if run.n_runs == 1 else "s" }}</span>
+      {% if run.sleeve %}{{ ui.money_tag("paper" if run.sleeve.kind == "paper" else "real", inline=True) }}<span class="sub">{{ run.sleeve.name }}</span>
+      {% else %}<span class="tag outline inline">{{ run.tag }}</span>{% endif %}</p>
+    <div>
+      <h2 class="verdict" id="headline">{{ headline }}</h2>
+      <p class="muted">{{ line }}</p>
+    </div>
+    {% if mixes %}
+    <div class="card lab-mixes">
+      {% for heading, rows in mixes %}
+      {% if mixes|length > 1 %}<h3 class="sub muted">{{ heading }}</h3>{% endif %}
+      {% for r in rows %}
+      <div>
+        <div class="row-between"><span>{{ r.label }}</span><span><b>{{ "%g"|format(r.got) }} %</b> <span class="sub {{ 'warn-text' if r.missed else 'muted' }}">{{ r.words }}</span></span></div>
+        <div class="bar-track lab-bar" aria-hidden="true">
+          {% if r.target %}<span class="lab-band" style="left:{{ r.floor }}%;width:{{ r.band }}%"></span>{% endif %}
+          <span class="lab-got" style="width:{{ [r.got, 100]|min }}%"></span>
+          {% if r.target %}<span class="lab-tick" style="left:{{ [r.target, 100]|min }}%"></span>{% endif %}
+        </div>
+      </div>
+      {% endfor %}{% endfor %}
+    </div>
+    {% endif %}
+    {% if run.buys %}
+    <section aria-labelledby="holdings">
+      <div class="section-head">
+        <h2 class="heading" id="holdings">{{ run.buys|length }} holding{{ "" if run.buys|length == 1 else "s" }}</h2>
+        {% if not every and run.buys|length > 5 %}{{ ui.link("All", here_url ~ "?show=all") }}{% endif %}
+      </div>
+      <div class="card lab-rows">
+        {% for a in (run.buys if every else run.buys[:5]) %}
+        <details class="lab-holding">
+          <summary class="holding-row">{{ ui.mono(a.ticker, a.name, "sm") }}
+            <span class="order-text"><b>{{ a.name or a.ticker }}</b><span class="sub">{{ words(a) }}</span></span>
+            <b class="holding-value">{{ "%g"|format(a.target_weight_pct or 0) }} %</b>{{ icon("chevron-down", 16) }}</summary>
+          <div class="stack lab-why">
+            {% if a.thesis %}<p>{{ a.thesis }}</p>{% endif %}
+            <p class="sub muted">{{ a.ticker }}{% if a.sek_estimate %} · about {{ a.sek_estimate|money }} SEK{% endif %}{% if a.target_price %} · target price {{ "%g"|format(a.target_price) }}{% endif %}</p>
+            {% if a.kill_criterion %}<p class="sub"><b>Kill criterion</b> {{ a.kill_criterion }}</p>{% endif %}
+            {% if a.add_criterion %}<p class="sub"><b>Add criterion</b> {{ a.add_criterion }}</p>{% endif %}
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+    {% if run.refused %}
+    <section aria-labelledby="refused">
+      <h2 class="heading" id="refused">Refused by the rules</h2>
+      <div class="card evidence-rows">
+        {% for a in run.refused %}<div class="evidence-row"><b class="row-title">{{ a.name or a.ticker }}</b><span class="sub muted">{{ a.reason or "no reason noted" }}</span></div>{% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </section>
+  <section class="evidence-side lab-page" aria-label="About the run">
+    {% if run.raw.market_summary %}<div class="lab-words">{{ ui.insight("The model’s words" if run.n_runs == 1 else "The models’ words", "“" ~ quote(run.raw.market_summary, 600) ~ "”") }}</div>{% endif %}
+    {% if run.raw.notes %}
+    <details class="revise"><summary class="link">What it noted about its data {{ icon("chevron-down", 16) }}</summary><p class="muted lab-notes">{{ run.raw.notes }}</p></details>
+    {% endif %}
+    {{ lab_actions() }}
+    <dl class="card facts">{% for label, value in facts %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    {% for c in cautions %}<p class="sub muted">{{ c }}</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}
+
+{% block sheets %}
+{% if promotion %}
+{% set names = {"live": "real", "paper": "paper"} %}
+<dialog class="bottom-sheet confirm-sheet" id="promote-sheet" aria-labelledby="promote-title" data-modal data-home="{{ here_url }}" open>
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <form class="stack" method="post" action="{{ here_url }}/promote" data-promote>
+    <div class="row-between"><h2 class="sheet-title" id="promote-title">Promote to a sleeve</h2>
+      <a class="icon-button soft" href="{{ here_url }}" data-close-sheet aria-label="Close">{{ icon("close") }}</a></div>
+    {% if promotion.problem %}{{ ui.warn_box("Not promoted.", promotion.problem) }}{% endif %}
+    <fieldset class="stack"{% if promotion.errors.kind %} aria-describedby="kind-error"{% endif %}><legend class="muted">Choose one. There is no default</legend>
+      {% for kind, title, line in (
+        ("live", "Real", "Mirrors money you invest yourself. The plan is watched, and a position appears when you record its fill"),
+        ("paper", "Paper", "Tracked at market prices, no money moves")) %}
+      <label class="card choice"><input type="radio" name="kind" value="{{ kind }}" data-label="Promote as {{ names[kind] }}"{% if promotion.kind == kind %} checked{% endif %}>
+        <span class="order-text"><b>{{ title }}</b><span class="sub">{{ line }}</span></span>{{ ui.money_tag(names[kind], inline=True) }}</label>
+      {% endfor %}
+      {% if promotion.errors.kind %}<p class="field-error" id="kind-error">{{ icon("warn", 16) }} {{ promotion.errors.kind }}</p>{% endif %}
+    </fieldset>
+    <label class="field-label" for="f-name">Name</label>
+    <input class="field" id="f-name" name="name" value="{{ promotion.name }}" maxlength="{{ max_name }}" autocomplete="off"{% if promotion.errors.name %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+    {% if promotion.errors.name %}<p class="field-error" id="name-error">{{ icon("warn", 16) }} {{ promotion.errors.name }}</p>{% endif %}
+    {% if ask_password %}
+    <label class="field-label" for="f-password">Password</label>
+    <input class="field" id="f-password" name="password" type="password" autocomplete="current-password"{% if refused %} autofocus aria-invalid="true" aria-describedby="password-error"{% endif %}>
+    {% if refused %}<p class="field-error" id="password-error">{{ icon("warn", 16) }} {{ refused }}</p>{% endif %}
+    {% endif %}
+    {% if run.unwatched %}{{ ui.warn_box("Partly unwatched." if run.unwatched|length < run.buys|length else "Nothing to watch.",
+      run.unwatched|length ~ " of " ~ run.buys|length ~ " names " ~ ("has" if run.unwatched|length == 1 else "have") ~ " no kill criterion, so the nightly check cannot say when to sell: " ~ run.unwatched|map(attribute="ticker")|join(", ") ~ ".") }}{% endif %}
+    <button class="btn primary block tall" type="submit" data-promote-button>{{ "Promote as " ~ names[promotion.kind] if promotion.kind else "Promote" }}</button>
+    <p class="sub muted confirm-note">No order is placed either way</p>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

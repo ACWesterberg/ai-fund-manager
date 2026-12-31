@@ -26,6 +26,7 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -59,6 +60,16 @@ MODEL_OPTIONS: list[dict] = [
     {"provider": "anthropic", "model_id": "claude-fable-5-2", "label": "Claude Fable 5.2"},
     {"provider": "anthropic", "model_id": "claude-sonnet-5-5", "label": "Claude Sonnet 5.5"},
 ]
+
+# What a generation goes through, in order, with the words a page shows for each.
+# "refresh" and "macro" are skipped when the run was asked to do without them.
+STAGES: dict[str, str] = {
+    "screen": "Screen the universe",
+    "refresh": "Refresh prices and news",
+    "macro": "Read the macro picture",
+    "model": "Ask the model",
+    "rules": "Apply the rules",
+}
 
 MAX_RUNS = 5  # cap on consensus samples per what-if generation
 
@@ -273,6 +284,7 @@ def generate_whatif(
     style_targets: dict[str, float] | None = None,
     style_tolerance_pct: float | None = None,
     style_brief: str = "",
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> dict:
     """
     Generate a hypothetical from-scratch portfolio for one fund profile.
@@ -314,9 +326,15 @@ def generate_whatif(
     style_brief is free text appended to the prompt for the tilt no bucket
     captures. It steers selection within the mandate; it relaxes nothing.
 
+    progress(stage, done, total) is called as each of STAGES begins, and during
+    "model" as each run comes back. Raising from it abandons the generation, and
+    nothing is stored: that is how one is stopped. Model calls already sent are
+    waited for and thrown away, since they cannot be called back.
+
     Blocking — call from a background thread in the web layer.
     """
     started = time.time()
+    tell = progress or (lambda stage, done, total: None)
     n_runs = max(1, min(MAX_RUNS, int(n_runs)))
 
     cfg = load_profile_config(config_name)
@@ -362,6 +380,7 @@ def generate_whatif(
         )
     undersized = cfg.capital_sek < comfortable_floor
 
+    tell("screen", 0, 0)
     store = Store(cfg.db_path)
 
     features, universe_size = _build_features_from_cache(cfg, store)
@@ -380,6 +399,7 @@ def generate_whatif(
 
     refresh_report: dict = {"refreshed": False}
     if refresh_prices:
+        tell("refresh", 0, 0)
         fresh, refresh_report = refresh_candidates(cfg, store, screened_features)
         refresh_report["refreshed"] = True
         if fresh:
@@ -393,6 +413,7 @@ def generate_whatif(
 
     macro_block = ""
     if include_macro:
+        tell("macro", 0, 0)
         try:
             from fundmgr.data.macro_context import (
                 build_macro_block, fetch_macro_headlines, fetch_macro_indicators,
@@ -435,13 +456,19 @@ def generate_whatif(
     if style_brief:
         user_msg += _STYLE_BRIEF_HEADER + style_brief
 
-    decision, _raw, vote_counts, sampling = call_llm_consensus(system_msg, user_msg, effective_cfg)
+    tell("model", 0, n_runs)
+    watched = {"on_sample": lambda done, total: tell("model", done, total)} if progress else {}
+    decision, _raw, vote_counts, sampling = call_llm_consensus(
+        system_msg, user_msg, effective_cfg, **watched)
+    tell("rules", 0, 0)
 
     universe_tickers = {t.yahoo_ticker for t in get_enabled_tickers(cfg.universe_path)}
     guardrails = apply_guardrails(decision, snap, features, universe_tickers, effective_cfg)
 
     approved = {(a.ticker, a.side) for a in guardrails.approved_actions}
     name_by_ticker = {f.ticker: f.name for f in features.values()}
+    region_by_ticker = regions.regions_of(features)
+    style_by_ticker = styles.styles_of(features)
 
     actions = []
     for v in guardrails.verdicts:
@@ -461,6 +488,8 @@ def generate_whatif(
             "status": v.status,
             "reason": v.rejection_reason or v.clip_note or "",
             "last_price": feat.last_price if feat else None,
+            "region": region_by_ticker.get(a.ticker),
+            "style": style_by_ticker.get(a.ticker),
             "approved": (a.ticker, a.side) in approved,
             # Only when asked for: the model can populate these off the schema
             # descriptions alone, but an unrequested value is a guess rather
@@ -479,7 +508,6 @@ def generate_whatif(
     # What the mix actually came out as. Reported whether or not one was asked
     # for: a run with no target still has a geography, and seeing it is how you
     # decide whether to set one next time.
-    region_by_ticker = regions.regions_of(features)
     achieved = regions.projected_exposure(
         snap, guardrails.approved_actions, region_by_ticker
     )
@@ -487,7 +515,6 @@ def generate_whatif(
         targets, tolerance, achieved,
         regions.candidate_counts(regions.regions_of(screened_features)),
     )
-    style_by_ticker = styles.styles_of(features)
     style_rows = styles.mix_rows(
         style_mix, style_tolerance,
         styles.projected_exposure(snap, guardrails.approved_actions, style_by_ticker),
@@ -568,8 +595,8 @@ def generate_whatif(
     }
     result["elapsed_s"] = round(time.time() - started, 1)
 
-    WHATIF_DIR.mkdir(parents=True, exist_ok=True)
-    (WHATIF_DIR / f"{run_id}.json").write_text(json.dumps(result, indent=2))
+    tell("rules", 1, 1)  # the last chance to stop before it is stored
+    write_json(WHATIF_DIR / f"{run_id}.json", result)
     return result
 
 
@@ -590,8 +617,9 @@ def promote_to_sleeve(
     name: str | None = None,
     capital_sek: float | None = None,
     execute: bool = False,
+    kind: str = "live",
 ) -> dict:
-    """Turn a stored what-if into a live sleeve watched by `fund paper-track`.
+    """Turn a stored what-if into a sleeve watched by `fund paper-track`.
 
     Only approved buys carry over — a rejected or turnover-dropped action is
     not part of the book the run actually proposed.
@@ -599,8 +627,15 @@ def promote_to_sleeve(
     execute=False (the default) imports the plan only, matching `fund
     paper-import`: positions appear as fills are recorded. True opens
     everything now at live prices.
+
+    kind="paper" makes a simulated book instead of a live sleeve. It has no fills
+    to wait for, so it is always opened now, whatever execute says.
     """
     from fundmgr import paper
+
+    if kind not in ("live", "paper"):
+        raise ValueError(f"A sleeve is live or paper, not {kind!r}.")
+    execute = execute or kind == "paper"
 
     result = load_result(run_id)
     buys = [a for a in result.get("actions") or []
@@ -633,9 +668,10 @@ def promote_to_sleeve(
         }
 
     unwatched = [h["ticker"] for h in holdings if not h["kill_criterion"]]
-    capital = float(capital_sek if capital_sek is not None
-                    else result["deployment"]["placed_sek"])
     profile = result.get("profile") or {}
+    # Results from before 2026-08-03 have no deployment block: they placed the profile's own.
+    placed = (result.get("deployment") or {}).get("placed_sek") or profile.get("capital_sek")
+    capital = float(capital_sek if capital_sek is not None else placed)
     label = name or f"{profile.get('name') or 'What-if'} — {result['id']}"
 
     slug, log = paper.create_portfolio(
@@ -646,7 +682,7 @@ def promote_to_sleeve(
         benchmark=profile.get("benchmark") or paper.DEFAULT_BENCHMARK,
         holdings_override=holdings,
         position_meta=position_meta,
-        kind="live",
+        kind=kind,
         execute_buys=execute,
     )
 
@@ -687,6 +723,7 @@ def promote_to_sleeve(
     return {
         "slug": slug,
         "name": label,
+        "kind": kind,
         "log": log,
         "positions": len(holdings),
         "capital_sek": capital,
@@ -698,6 +735,14 @@ def promote_to_sleeve(
         "region_targets": carried,
         "style_targets": carried_styles,
     }
+
+
+def write_json(path: Path, value: dict) -> None:
+    """Written beside and moved into place, so a crash never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    beside = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}")
+    beside.write_text(json.dumps(value, indent=2))
+    beside.replace(path)
 
 
 def list_results(limit: int = 20) -> list[dict]:

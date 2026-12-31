@@ -1,0 +1,34 @@
+{# What-if portfolios: what a fund would buy today with a sum of money. Nothing here
+   buys anything; a run becomes a sleeve only through its own promote sheet. #}
+{% extends "ui/main.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% import "ui/_lab.html" as parts with context %}
+
+{% block meta %}What-if portfolios{% endblock %}
+{% block switcher %}<span class="band-place"></span>{% endblock %}
+{% block band_extra %}<div class="band-extra">{{ ui.band_tiles(tiles) }}</div>{% endblock %}
+
+{% block content %}
+<div class="narrow lab-page">
+  {% if failed %}
+  <section class="card stack" aria-labelledby="failed">
+    <h2 class="row-title warn-text" id="failed">{{ failed.title }} failed</h2>
+    <p>{{ failed.error or "It gave no reason." }}</p>
+    <p class="sub muted">Nothing was stored.</p>
+    {{ ui.button("Try again", "soft", href=failed.again) }}
+  </section>
+  {% endif %}
+  {% if running %}{{ ui.button("See how far it is", "primary", href=ui_prefix ~ "/lab/job", block=True, tall=True) }}
+  {% else %}{{ ui.button("New generation", "primary", href=ui_prefix ~ "/lab/new", block=True, tall=True) }}{% endif %}
+  <section aria-labelledby="past">
+    <div class="section-head">
+      <h2 class="heading" id="past">Past runs</h2>
+      {% if every > runs|length %}{{ ui.link("All", ui_prefix ~ "/lab/runs") }}{% endif %}
+    </div>
+    {% if runs %}<div class="card lab-rows">{% for run in runs %}{{ parts.run_row(run, when) }}{% endfor %}</div>
+    {% else %}{% call ui.empty("No runs yet", "A generation asks a fund what it would buy today with a sum of money, starting from cash. Its answer is kept here.") %}{% endcall %}{% endif %}
+  </section>
+  <p class="sub muted lab-foot">Promoting makes a sleeve. You choose real or paper each time</p>
+</div>
+{% endblock %}
+{% block toast %}{% if done %}<div class="toast" role="status" data-served-toast><span>{{ done.text }}</span></div>{% endif %}{% endblock %}

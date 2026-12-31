@@ -5,6 +5,7 @@ import logging
 import os
 import re
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from pydantic import ValidationError
@@ -386,6 +387,7 @@ def call_llm_consensus(
     system: str,
     user: str,
     cfg: AppConfig,
+    on_sample: Callable[[int, int], None] | None = None,
 ) -> tuple[DecisionRun, str, dict[str, int] | None, dict]:
     """
     Call the LLM cfg.llm.n_samples times in parallel and return a majority-vote
@@ -397,6 +399,9 @@ def call_llm_consensus(
       - sampling is {requested, succeeded, failed, errors} — per-run sample
         health, persisted so the malformed-output rate can be measured (the
         data the Refine gate is waiting on).
+
+    on_sample(came_back, requested) is called as each run comes back, failed ones
+    included, for a page that shows how far it has got.
     """
     n = cfg.llm.n_samples
     if n <= 1:
@@ -416,6 +421,8 @@ def call_llm_consensus(
                 raw_responses.append(raw)
             except LLMError as e:
                 errors.append(str(e))
+            if on_sample:
+                on_sample(len(results) + len(errors), n)
 
     if not results:
         raise LLMError(f"All {n} LLM calls failed: {'; '.join(errors)}")

@@ -135,6 +135,78 @@
     dialog.showModal();
   });
 
+  // A generation under way: fetch the page again and swap the part that moves.
+  // When the server answers with another page, the generation is over: go there.
+  if (document.querySelector("[data-live]")) {
+    var again = function () {
+      if (document.hidden) { setTimeout(again, 5000); return; }
+      fetch(window.location.href, { cache: "no-store" }).then(function (response) {
+        if (response.redirected) { window.location.replace(response.url); return null; }
+        if (!response.ok) throw new Error(String(response.status));
+        return response.text();
+      }).then(function (text) {
+        if (text === null) return;
+        var now = document.querySelector("[data-live]");
+        var next = new DOMParser().parseFromString(text, "text/html").querySelector("[data-live]");
+        if (!next || next.dataset.live !== now.dataset.live) { window.location.reload(); return; }
+        if (next.innerHTML !== now.innerHTML) now.replaceWith(document.adoptNode(next));
+        setTimeout(again, 5000);
+      }).catch(function () { setTimeout(again, 10000); });
+    };
+    setTimeout(again, 5000);
+  }
+
+  // The mixes of a generation. The number fields are the truth and what the form
+  // sends; the sliders fill them in. The words are the server's (lab.py).
+  document.querySelectorAll("[data-mix]").forEach(function (set) {
+    var shareOf = function (text) {
+      var clean = text.replace(/[\s%  ]/g, "").replace(",", ".");
+      return /^\d{1,3}(\.\d+)?$/.test(clean) ? parseFloat(clean) : null;
+    };
+    var tidy = function (n) { return String(+n.toFixed(2)); };
+    var drawMix = function () {
+      var band = shareOf(set.querySelector("[data-tolerance]").value) || 0, total = 0, given = 0;
+      set.querySelectorAll("[data-bucket]").forEach(function (row) {
+        var value = shareOf(row.querySelector("[data-share]").value);
+        var slide = row.querySelector(".mix-slide"), range = slide.querySelector("input");
+        if (value !== null) { total += value; given += 1; }
+        var at = Math.min(value || 0, 100), low = value ? Math.max(0, at - band) : 0;
+        slide.classList.toggle("unset", value === null);
+        range.step = at % 5 === 0 ? "5" : "any";
+        range.value = at;
+        range.setAttribute("aria-valuetext", value === null ? "any" : tidy(value) + " percent");
+        slide.querySelector(".mix-fill").style.width = at + "%";
+        slide.querySelector(".mix-band").style.left = low + "%";
+        slide.querySelector(".mix-band").style.width = (value ? Math.min(100, at + band) - low : 0) + "%";
+        row.querySelector("[data-band-words]").textContent = value === null ? "" : value === 0 ? "left out" : "± " + tidy(band);
+      });
+      set.classList.toggle("too-much", total > 100);
+      set.querySelector("[data-total]").textContent = !given ? "No targets: the model chooses freely"
+        : "Adds up to " + tidy(total) + " %" + (total > 100 ? ", which is more than all of it"
+          : total === 100 ? "" : ", the other " + tidy(100 - total) + " % is free");
+    };
+    set.querySelectorAll("[data-needs-js]").forEach(function (part) { part.hidden = false; });
+    set.addEventListener("input", function (event) {
+      if (event.target.type === "range") {
+        event.target.closest("[data-bucket]").querySelector("[data-share]").value = tidy(Math.round(event.target.value / 5) * 5);
+      }
+      drawMix();
+    });
+    drawMix();
+  });
+
+  // The promote sheet: the button says which kind it makes, and a closed sheet
+  // leaves the run's own address behind.
+  var promote = document.querySelector("[data-promote]");
+  if (promote) {
+    promote.addEventListener("change", function (event) {
+      if (event.target.name === "kind") promote.querySelector("[data-promote-button]").textContent = event.target.dataset.label;
+    });
+    promote.closest("dialog").addEventListener("close", function () {
+      window.history.replaceState(null, "", this.dataset.home);
+    });
+  }
+
   // The plan editor. The fields are the truth and what the form sends; the lines
   // are another way to fill them in.
   var planForm = document.querySelector("[data-plan-form]");

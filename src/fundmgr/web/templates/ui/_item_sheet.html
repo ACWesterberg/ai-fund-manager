@@ -58,7 +58,7 @@
 
 {% macro item_sheet(s, view, uid, closable=False) -%}
 <div class="item-head">
-  {% if s.failure or not s.ticker %}<span class="failure-icon{{ '' if s.failure else ' calm' }}">{{ icon("warn" if s.failure else "clock") }}</span>
+  {% if s.failure or not s.ticker %}<span class="failure-icon{{ '' if s.failure else ' calm' }}">{{ icon("warn" if s.failure else s.icon or "clock") }}</span>
   {% else %}{{ ui.mono(s.ticker, s.name, "lg") }}{% endif %}
   <div class="item-head-text">
     <h2 class="sheet-title" id="{{ uid }}-title"{% if closable %} tabindex="-1" autofocus{% endif %}>{{ s.title }}</h2>

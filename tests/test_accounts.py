@@ -518,6 +518,101 @@ def test_unresolvable_holding_warns_once(paper_dir, mock_market, fake_montrose, 
     assert len(sent) == 1 and "Obscure Holding AB" in sent[0]
 
 
+# ── One Montrose instrument, one ticker ───────────────────────────────────────
+
+@pytest.fixture
+def alphabet(fake_montrose, mock_market, monkeypatch):
+    """39 Class A shares, with Yahoo quoting both share classes."""
+    from tests.test_paper import FAKE_NATIVE
+    monkeypatch.setitem(FAKE_NATIVE, "GOOGL", 290.0)
+    monkeypatch.setitem(FAKE_NATIVE, "GOOGN", 43.0)
+    monkeypatch.setattr(accounts, "_known_symbols",
+                        lambda store: {"GOOGL": "USD", "AAPL": "USD", "VOLV-B.ST": "SEK"})
+    account = fake_montrose["holdings"]["A1"]
+    account["positions"] = [
+        _position(1278, "GOOGL", "Alphabet Inc- Class A", "USD", 39, 113_100, 0)]
+    account["currencyPositions"] = [{"currencyCode": "SEK", "balance": 90_000}]
+    return account
+
+
+def _buy_pref_shares(account):
+    account["positions"].append(
+        _position(8948, "GOOGN", "Alphabet Pref B", "USD", 200, 86_000, 0))
+    account["currencyPositions"] = [{"currencyCode": "SEK", "balance": 4_000}]
+
+
+def test_a_new_share_class_is_its_own_holding(paper_dir, alphabet, sent, no_plans):
+    slug, _ = accounts.create_from_montrose("Svenska aktier")
+    _buy_pref_shares(alphabet)
+    accounts.sync_all()
+    _meta, store = paper.open_portfolio(slug)
+    pos = {p.ticker: (p.shares, p.avg_cost_sek) for p in store.get_positions()}
+    assert pos == {"GOOGL": (39, 2900), "GOOGN": (200, 430)}
+    assert store.get_cash() == pytest.approx(4_000)
+    assert store.get_cash_flows() == []         # the cash paid for it, nothing was put in
+    assert accounts.sync_all() == ["Svenska aktier: no change"]
+
+
+def test_an_account_opened_with_both_classes_keeps_them_apart(paper_dir, alphabet):
+    _buy_pref_shares(alphabet)
+    slug, _ = accounts.create_from_montrose("Svenska aktier")
+    _meta, store = paper.open_portfolio(slug)
+    assert {p.ticker: p.shares for p in store.get_positions()} == {"GOOGL": 39, "GOOGN": 200}
+
+
+@pytest.mark.parametrize("quote", [None, 290.0])    # not quoted; quoted nowhere near the price
+def test_an_unconfirmed_instrument_is_named_not_guessed(paper_dir, alphabet, sent, no_plans,
+                                                        monkeypatch, quote):
+    from tests.test_paper import FAKE_NATIVE
+    monkeypatch.setitem(FAKE_NATIVE, "GOOGN", quote)
+    slug, _ = accounts.create_from_montrose("Svenska aktier")
+    _buy_pref_shares(alphabet)
+    accounts.sync_all()
+    _meta, store = paper.open_portfolio(slug)
+    assert {p.ticker: p.shares for p in store.get_positions()} == {"GOOGL": 39}
+    assert "Alphabet Pref B (GOOGN)" in sent[0] and "fund montrose-map 8948" in sent[0]
+
+
+def test_two_instruments_on_one_ticker_are_not_merged(paper_dir, alphabet, sent, no_plans):
+    from fundmgr.broker import reconcile
+    slug, _ = accounts.create_from_montrose("Svenska aktier")
+    _buy_pref_shares(alphabet)
+    alphabet["positions"].reverse()
+    reconcile.pin_instrument(8948, "GOOGL")
+    accounts.sync_all()
+    _meta, store = paper.open_portfolio(slug)
+    assert {p.ticker: p.shares for p in store.get_positions()} == {"GOOGL": 39}
+    assert "different instrument" in sent[0]
+
+
+def test_a_holding_two_instruments_claim_is_not_sold(paper_dir, mock_market, sent, no_plans):
+    slug = _account()
+    result = accounts.sync_account(slug, {"holdings": SNAPSHOT["holdings"][:1] + [
+        {"name": n, "yahoo_ticker": "AAPL", "orderbook_id": ob, "shares": 5, "avg_cost_sek": 1800}
+        for n, ob in (("One", 1), ("Two", 2))]})
+    assert result["changes"] == []
+    assert any("no sale booked" in w for w in result["warnings"])
+
+
+def test_an_unplaced_row_holds_back_the_sale_it_may_explain(paper_dir, mock_market, sent, no_plans):
+    slug = _account()       # Apple was booked without an ISIN or an orderbookId
+    unknown = {"name": "Apple Inc", "orderbook_id": 12, "shares": 5, "avg_cost_sek": 1800}
+    result = accounts.sync_account(slug, {"holdings": SNAPSHOT["holdings"][:1] + [unknown]})
+    assert result["changes"] == []
+    result = accounts.sync_account(slug, {"holdings": SNAPSHOT["holdings"][:1]})
+    assert [(c["ticker"], c["kind"]) for c in result["changes"]] == [("AAPL", "closed")]
+
+
+def test_a_foreign_listing_is_found_by_its_own_ticker(paper_dir, mock_market, monkeypatch):
+    from tests.test_paper import FAKE_FX, FAKE_NATIVE
+    monkeypatch.setitem(FAKE_NATIVE, "ABI.BR", 70.0)
+    monkeypatch.setitem(FAKE_FX, "EUR", 11.0)
+    monkeypatch.setattr(paper, "detect_currency", lambda t: "EUR")
+    row = {"name": "AB Inbev", "montrose_ticker": "ABI", "orderbook_id": 3216,
+           "currency": "EUR", "shares": 1, "price_sek": 780.0}
+    assert accounts.resolve_snapshot(None, [row])[0]["ticker"] == "ABI.BR"
+
+
 def test_montrose_accounts_marks_fund_and_mirrors(paper_dir, mock_market, fake_montrose):
     accounts.create_from_montrose("Svenska aktier")
     rows = {r["name"]: r for r in accounts.montrose_accounts()}

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from fundmgr import plan_source
 from fundmgr.state.models import NavPoint
 from fundmgr.web import ui_charts
 
@@ -806,7 +807,7 @@ def _broker_rows(cfg: Any, book: Book) -> list[Item]:
 
 
 def _ready(book: Book, states: dict[str, dict], today: date) -> list[Item]:
-    from fundmgr import paper, watchplan
+    from fundmgr import watchplan
     items = []
     for row in watchplan.horizon_rows(book.store, today):
         item_id = f"horizon-{book.key}-{row['ticker']}-{row['review_date']}"
@@ -820,7 +821,7 @@ def _ready(book: Book, states: dict[str, dict], today: date) -> list[Item]:
             sub=f"{book.label} · real · {row['label'] or 'its horizon'} is up",
             since=datetime.combine(due, time(9), LOCAL).astimezone(timezone.utc),
             action_label=f"Open {name}", data={"row": row, "note": _notes(book).get(row["ticker"]) or {}}))
-    missing = [t for t in book.shares if not paper._has_plan(book.store, t)]
+    missing = [t for t in book.shares if not plan_source.has_plan(book.store, t)]
     if missing:
         n = len(missing)
         title = f"{n} holding{'s' if n != 1 else ''} without a plan"

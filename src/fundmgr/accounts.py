@@ -661,10 +661,11 @@ def _update_targets(store: Store, changes: list[dict], market: dict[str, float])
 def _retire_plan(store: Store, ticker: str) -> None:
     """A position you closed has nothing left to watch. Its kill rules would
     otherwise keep alerting as "plan only — not held" on a name you are out of."""
-    from fundmgr import addsignal, watchplan
+    from fundmgr import addsignal, plan_source, watchplan
     watchplan.clear_position_plan(store, ticker)
     watchplan.set_add_text(store, ticker, "")
     addsignal.clear_plan(store, ticker)
+    plan_source.clear(store, ticker)
 
 
 def _snapshot_nav(store: Store, market: dict[str, float]) -> None:

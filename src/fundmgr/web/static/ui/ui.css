@@ -49,7 +49,7 @@ h1, h2, h3, p { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button { font-family: inherit; font-size: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -356,7 +356,7 @@ button.switcher { padding: 0 var(--space-4); }
 .chart-plot { position: relative; height: 150px; touch-action: pan-y; }
 .chart.small .chart-plot { height: 120px; }
 .chart.gutter .chart-plot, .chart.gutter .chart-axis { margin-right: 44px; }
-.chart:not(.gutter) .chart-plot, .chart:not(.gutter) .chart-axis { margin-right: 6px; }
+.chart:not(.gutter, .editor-chart) .chart-plot, .chart:not(.gutter, .editor-chart) .chart-axis { margin-right: 6px; }
 .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .chart line, .chart path { vector-effect: non-scaling-stroke; }
 .chart-grid { stroke: var(--chart-grid); stroke-width: 1; stroke-dasharray: 3 4; }
@@ -423,7 +423,120 @@ button.switcher { padding: 0 var(--space-4); }
 [aria-busy="true"] .btn, [aria-busy="true"] .order-button { opacity: .6; }
 dialog.item-sheet { max-height: 92vh; max-height: 92dvh; overflow-y: auto; }
 /* Without scripts the dialog is open but not modal, so it is pinned by hand. */
-dialog.item-sheet:not(:modal) { position: fixed; inset: auto 0 0; z-index: 25; box-shadow: var(--shadow-nav); }
+dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixed; inset: auto 0 0; z-index: 25; box-shadow: var(--shadow-nav); }
+
+/* ── Portfolio ────────────────────────────────────────────────────────────── */
+.btn.dark { background: var(--control); color: var(--on-control); }
+.portfolio-total { padding: 0 calc(var(--space-5) - var(--space-4)); }
+.portfolio-total .warn-line { margin-top: var(--space-1); }
+/* One hue from strong to faint, in size order; the legend carries the numbers. */
+.mix-bar { display: flex; gap: 3px; height: 10px; margin-top: var(--space-3); }
+.mix-bar span { flex: 0 1 0; min-width: 4px; border-radius: 5px; }
+.mix-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.mix-legend b { color: var(--ink); font-weight: 600; }
+.mix-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.s1 { background: var(--chart-1); }
+.s2 { background: color-mix(in srgb, var(--chart-1) 68%, var(--band)); }
+.s3 { background: color-mix(in srgb, var(--chart-1) 44%, var(--band)); }
+.s4 { background: color-mix(in srgb, var(--chart-1) 26%, var(--band)); }
+.book-cards { display: grid; gap: var(--space-3); }
+.shared-problems { margin-bottom: var(--space-3); }
+.book-card { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+.book-card h2 { display: flex; align-items: center; gap: var(--space-2); }
+.book-value { font-size: 16px; line-height: 22px; font-weight: 600; }
+.book-card .warn-box { margin-top: var(--space-1); }
+.book-foot { min-height: var(--touch-target); margin-top: auto; }
+.holding-row { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 6px 0; }
+.holding-row + .holding-row { border-top: 1px solid var(--line); }
+.holding-row .order-text { flex: 1; }
+.holding-row .order-text b { overflow-wrap: anywhere; }
+.holding-flags { color: var(--ink); }
+.holding-value { font-weight: 600; }
+.paper-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); padding: 0 var(--space-4); }
+.empty-action { margin-top: var(--space-3); }
+.empty-action > * { flex: 1 1 auto; }
+.empty-action .btn { padding: 0 var(--space-2); white-space: nowrap; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.filter-row select { max-width: 160px; text-overflow: ellipsis; }
+.filter-count { margin-left: auto; }
+
+/* ── Holding ──────────────────────────────────────────────────────────────── */
+.wide-only, .band-place { visibility: hidden; }
+.tile.wide-only { display: none; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.tile.light { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.tile.light .tile-sub { color: var(--ink-muted); }
+.holding .tiles { margin-top: var(--space-2); gap: var(--space-2); }
+.holding .tile { padding: var(--space-3); }
+.holding .tile-value { margin-top: 0; font-size: 16px; line-height: 22px; }
+.tile-icon { display: flex; align-items: center; justify-content: space-between; }
+.holding .tiles + .warn-box { margin-top: var(--space-2); }
+.holding-head { display: flex; align-items: flex-start; gap: var(--space-3); }
+.holding-price { text-align: right; }
+.holding-price .figure { white-space: nowrap; }
+.holding-switch .segmented { margin-top: 6px; }
+/* On a phone the two columns dissolve and what is owed comes before the plan. */
+.holding { display: flex; flex-direction: column; gap: var(--space-5); }
+.holding-main, .holding-side { display: contents; }
+.holding-owed { order: 1; }
+.holding-plan { order: 2; }
+.holding-history { order: 3; }
+.chart-note { margin-top: var(--space-2); }
+.plan-rows { margin: 0; }
+.plan-text > summary { min-height: 28px; cursor: pointer; }
+.plan-words { margin: var(--space-1) 0; white-space: pre-line; overflow-wrap: anywhere; }
+.timeline { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.timeline li { display: grid; grid-template-columns: 64px 1fr; gap: var(--space-2); padding: 6px 0; }
+.timeline b { font-weight: 600; }
+
+/* ── Plan editor ──────────────────────────────────────────────────────────── */
+.editor, .editor form { display: flex; flex-direction: column; gap: var(--space-3); }
+.tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.editor .field-label { margin-top: var(--space-1); }
+.editor .field { margin-top: 0; }
+.field.area { height: auto; padding: var(--space-3) 14px; line-height: 20px; resize: vertical; }
+.field[aria-invalid], .stepper-field:has([aria-invalid]) { border-color: var(--warn); }
+.field-error { display: flex; align-items: center; gap: 6px; color: var(--warn); font-size: 12px; line-height: 16px; font-weight: 600; }
+.editor-chart { margin-top: 0; }
+.editor-chart .chart-plot { height: 240px; }
+.editor-chart .chart-plot, .editor-chart .chart-axis { margin-right: 34px; }
+.level-line, .level-was { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--chart-baseline); }
+.level-was { border-top-style: dotted; }
+.level-line.active { z-index: 1; border-top: 2px solid var(--accent); }
+.level-name { position: absolute; left: 0; bottom: 2px; font-size: 12px; line-height: 16px; color: var(--ink-muted); white-space: nowrap; }
+.level-name b { font-weight: inherit; }
+.level-line.active .level-name { color: var(--link); font-weight: 600; }
+/* The pill is 32 × 20; the button around it is the 44px a finger needs. */
+.level-handle {
+  position: absolute; right: -40px; top: 0; width: 44px; height: 44px; margin-top: -22px; padding: 0;
+  border: 0; background: none; cursor: ns-resize; touch-action: none;
+}
+.level-handle::before {
+  content: "="; display: block; width: 32px; height: 20px; margin: 0 auto;
+  border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-muted); font-size: 12px; line-height: 19px; font-weight: 600;
+}
+.level-line.active .level-handle::before { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.segmented button { padding: 0; }
+.stepper { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0; }
+.stepper-field {
+  flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 6px;
+  height: 56px; padding: 0 var(--space-3); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); background: var(--field);
+}
+.stepper-field input {
+  width: 100%; min-width: 0; height: 100%; border: 0; background: none; color: inherit; text-align: center;
+  font: inherit; font-size: 24px; font-weight: 600;
+}
+.stepper-field:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stepper-field input:focus-visible { outline: none; }
+.stepper-field .unit { font-size: 13px; color: var(--ink-muted); }
+.level-does::first-letter { text-transform: uppercase; }
+.level-does b { color: var(--ink); font-weight: 600; }
+.editor-note, .confirm-note { text-align: center; }
+.revise > summary { list-style: none; cursor: pointer; }
+.revise > summary::-webkit-details-marker { display: none; }
+[hidden] { display: none !important; }
 
 /* ── Desktop: left rail, wider band, right panel ──────────────────────────────
    The design is drawn at 390 and at 1280; tablet follows desktop, so the rail
@@ -455,6 +568,10 @@ dialog.item-sheet:not(:modal) { position: fixed; inset: auto 0 0; z-index: 25; b
   .band-extra { margin-top: var(--space-4); max-width: 720px; }
   .sheet { padding: var(--space-6); }
   .toast-region { bottom: var(--space-6); left: 220px; }
+  .level-2 .band-bar .title-centre { text-align: left; }
+  .band-place { visibility: visible; }
+  .tile.wide-only { display: flex; visibility: visible; }
+  .portfolio-total { padding: 0; }
   dialog.bottom-sheet { margin: auto; border-radius: 28px; }
   dialog.bottom-sheet .sheet-handle { display: none; }
 }
@@ -465,6 +582,13 @@ dialog.item-sheet:not(:modal) { position: fixed; inset: auto 0 0; z-index: 25; b
   .today-money { order: 2; }
   .today-money .money-head { display: none; }
   .money-wide { display: block; }
+  .holding { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--space-6); align-items: start; }
+  .holding-main { display: flex; flex-direction: column; gap: var(--space-6); }
+  .holding-side {
+    display: flex; flex-direction: column; gap: var(--space-6);
+    padding-left: var(--space-6); border-left: 1px solid var(--line);
+  }
+  .book-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .band-extra.today-band { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--space-6); align-items: center; }
   .band-money { display: block; padding-left: var(--space-6); }
   .sheet.with-panel .sheet-panel { display: block; border-left: 1px solid var(--line); padding-left: var(--space-6); }

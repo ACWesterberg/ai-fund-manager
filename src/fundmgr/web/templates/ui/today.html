@@ -26,17 +26,12 @@
 {%- endif %}
 {%- endmacro %}
 
+{% macro period_field(view) %}<input type="hidden" name="period" value="{{ view.period }}">{% endmacro %}
+
 {% block meta %}{{ clock }}{% endblock %}
 
 {% block switcher %}
-<form class="switcher-form" method="get" action="{{ ui_prefix }}/">
-  <input type="hidden" name="period" value="{{ view.period }}">
-  <span class="switcher"><select name="account" aria-label="Account" data-submit>
-    <option value="">All accounts</option>
-    {% for b in view.books %}<option value="{{ b.key }}"{% if b.key == view.account %} selected{% endif %}>{{ b.label }}</option>{% endfor %}
-  </select>{{ icon("chevron-down", 16) }}</span>
-  <noscript><button class="ctl" type="submit">Show</button></noscript>
-</form>
+{{ ui.account_switcher(view.books, view.account, ui_prefix ~ "/", period_field(view)) }}
 {% endblock %}
 
 {% block band_extra %}

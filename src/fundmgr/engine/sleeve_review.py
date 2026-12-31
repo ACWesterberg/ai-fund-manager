@@ -690,12 +690,13 @@ def take_idea(store: Store, ticker: str) -> dict | None:
 
     Fills only what is still empty, like every other plan writer here, so a
     criterion already written for the name wins. Returns the idea, or None."""
-    from fundmgr import addsignal, watchplan
+    from fundmgr import addsignal, plan_source, watchplan
 
     ideas = ideas_for(store)
     idea = ideas.pop(ticker, None)
     if idea is None:
         return None
+    before = plan_source.snapshot(store, ticker)
     plan = idea.get("plan") or {}
     try:
         if plan.get("kill_criterion") and not watchplan.get_kill_text(store).get(ticker):
@@ -714,6 +715,7 @@ def take_idea(store: Store, ticker: str) -> dict | None:
         if plan.get("next_earnings"):
             note["next_earnings"] = plan["next_earnings"]
         store.set_meta("paper_position_notes", json.dumps(notes))
+        plan_source.stamp(store, ticker, plan_source.AI, before)
     finally:
         store.set_meta(IDEAS_KEY, json.dumps(ideas))
     return idea

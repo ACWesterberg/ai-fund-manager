@@ -13,7 +13,7 @@
     var closer = event.target.closest("[data-close-sheet]");
     if (closer) {
       var open = closer.closest("dialog");
-      if (open) open.close();
+      if (open) { event.preventDefault(); open.close(); }
       return;
     }
     // A click on the scrim lands on the dialog element itself.
@@ -127,4 +127,144 @@
     plot.addEventListener("pointerdown", show);
     plot.addEventListener("pointerleave", hide);
   });
+
+  // A sheet the server sent open (the password question) becomes a real modal.
+  document.querySelectorAll("dialog[data-modal]").forEach(function (dialog) {
+    if (typeof dialog.showModal !== "function") return;
+    dialog.close();
+    dialog.showModal();
+  });
+
+  // The plan editor. The fields are the truth and what the form sends; the lines
+  // are another way to fill them in.
+  var planForm = document.querySelector("[data-plan-form]");
+  if (planForm) {
+    planForm.querySelectorAll("[data-needs-js]").forEach(function (part) { part.hidden = false; });
+    var plot = planForm.querySelector("[data-level-plot]");
+    var saveButton = planForm.querySelector("[data-save]");
+    var names = { target: "target", floor: "floor", drop: "max drop" };
+    var sending = false;
+
+    var fieldOf = function (name) { return planForm.elements[name]; };
+    var wasOf = function (name) { return planForm.elements["was_" + name].value; };
+    // The same reading as the server's; what it would ask about is not drawn.
+    var numberOf = function (text) {
+      var clean = text.replace(/[\s\u00a0\u202f]/g, "");
+      if (clean.indexOf(",") >= 0 && clean.indexOf(".") >= 0) clean = clean.replace(/,/g, "");
+      else if (/^\d+,\d{3}$/.test(clean)) return null;
+      else clean = clean.replace(",", ".");
+      return /^(\d+(\.\d*)?|\.\d+)$/.test(clean) ? parseFloat(clean) : null;
+    };
+    var dirty = function () {
+      return Array.prototype.some.call(planForm.elements, function (el) {
+        var was = el.name && planForm.elements["was_" + el.name];
+        return was && el.value.replace(/\r\n/g, "\n").trim() !== was.value.replace(/\r\n/g, "\n").trim();
+      });
+    };
+    var data = plot ? { low: +plot.dataset.low, high: +plot.dataset.high, price: +plot.dataset.price, base: +plot.dataset.base } : {};
+    var levelOf = function (name, value) {
+      if (value === null) return null;
+      return name === "drop" ? (data.base && value < 100 ? data.base * (1 - value / 100) : null) : value;
+    };
+    var topOf = function (level) {
+      return Math.min(100, Math.max(0, 100 * (data.high - level) / (data.high - data.low)));
+    };
+
+    var draw = function () {
+      Object.keys(names).forEach(function (name) {
+        var input = fieldOf(name);
+        if (!input) return;
+        var level = levelOf(name, numberOf(input.value));
+        var away = planForm.querySelector('[data-level="' + name + '"] [data-away]');
+        if (away && data.price) {
+          var pct = level === null ? null : 100 * (level / data.price - 1);
+          away.parentNode.hidden = pct === null;
+          away.textContent = pct === null ? "" : (pct > 0 ? "+" : "\u2212") + Math.abs(pct).toFixed(1) + " %";
+        }
+        if (!plot) return;
+        var line = plot.querySelector('[data-line="' + name + '"]');
+        line.hidden = level === null;
+        if (level !== null) line.style.top = topOf(level) + "%";
+        line.querySelector("[data-line-value]").textContent = input.value + (name === "drop" ? " %" : "");
+        var old = plot.querySelector('[data-was-line="' + name + '"]');
+        if (old) old.hidden = input.value.trim() === wasOf(name);
+      });
+      var changed = Object.keys(names).filter(function (name) {
+        return fieldOf(name) && fieldOf(name).value.trim() !== wasOf(name);
+      }).map(function (name) {
+        return names[name] + " " + (wasOf(name) || "none") + " \u2192 " + (fieldOf(name).value.trim() || "none");
+      });
+      if (planForm.elements.target) saveButton.textContent = changed.length ? "Save \u00b7 " + changed.join(", ") : "Save";
+    };
+
+    var pick = function (name) {
+      planForm.elements.level.value = name;
+      planForm.querySelectorAll("[data-pick]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.pick === name)); });
+      // A card with a problem stays in view whichever line is in hand.
+      planForm.querySelectorAll("[data-level]").forEach(function (card) {
+        card.hidden = card.dataset.level !== name && !card.querySelector("[aria-invalid]");
+      });
+      if (plot) plot.querySelectorAll("[data-line]").forEach(function (l) { l.classList.toggle("active", l.dataset.line === name); });
+    };
+    var put = function (name, value) {
+      var decimals = name === "drop" ? 1 : data.price >= 100 ? 0 : data.price >= 10 ? 1 : data.price >= 1 ? 2 : 4;
+      value = Math.max(value, 0);
+      fieldOf(name).value = name === "drop" ? String(+Math.min(value, 99).toFixed(1)) : value.toFixed(decimals);
+      draw();
+    };
+    var step = function (name, by) {
+      var now = numberOf(fieldOf(name).value);
+      if (now === null) {
+        // A first press on an empty line starts it on the side where it can be saved.
+        if (fieldOf(name).value.trim()) return;
+        if (name === "drop") { put(name, 10); return; }
+        now = data.price || 0;
+        by = name === "floor" ? -Math.abs(by) : Math.abs(by);
+      }
+      // Land on whole steps, so 412.40 goes to 415 and not to 417.40.
+      var size = Math.abs(by), next = by > 0 ? Math.floor(now / size + 1e-9) * size + size : Math.ceil(now / size - 1e-9) * size - size;
+      if (next > 0) put(name, next);
+    };
+
+    if (planForm.elements.level) {
+      planForm.addEventListener("click", function (event) {
+        var chosen = event.target.closest("[data-pick]"), stepper = event.target.closest("[data-step]");
+        if (chosen) pick(chosen.dataset.pick);
+        if (stepper) step(stepper.closest("[data-level]").dataset.level, parseFloat(stepper.dataset.step));
+      });
+      planForm.addEventListener("input", draw);
+      if (plot) plot.querySelectorAll("[data-handle]").forEach(function (handle) {
+        var name = handle.dataset.handle, held = false;
+        handle.addEventListener("pointerdown", function (event) {
+          held = true;
+          handle.setPointerCapture(event.pointerId);
+          pick(name);
+        });
+        handle.addEventListener("pointermove", function (event) {
+          if (!held) return;
+          var box = plot.getBoundingClientRect();
+          var share = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
+          var level = data.high - share * (data.high - data.low);
+          put(name, name === "drop" ? 100 * (1 - level / data.base) : level);
+        });
+        ["pointerup", "pointercancel"].forEach(function (end) {
+          handle.addEventListener(end, function () { held = false; });
+        });
+        handle.addEventListener("focus", function () { pick(name); });
+        handle.addEventListener("keydown", function (event) {
+          var size = parseFloat(planForm.querySelector('[data-level="' + name + '"] [data-step]:last-of-type').dataset.step);
+          // Up moves the line up, which for a max drop is a smaller number.
+          var up = name === "drop" ? -size : size;
+          if (event.key === "ArrowUp") { step(name, up); event.preventDefault(); }
+          if (event.key === "ArrowDown") { step(name, -up); event.preventDefault(); }
+        });
+      });
+      pick(planForm.elements.level.value);
+      draw();
+    }
+    document.addEventListener("submit", function () { sending = true; });
+    window.addEventListener("beforeunload", function (event) {
+      if (!sending && dirty()) event.preventDefault();
+    });
+  }
 })();

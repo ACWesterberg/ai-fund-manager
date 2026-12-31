@@ -28,7 +28,7 @@ from jinja2 import Environment, FileSystemLoader
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from fundmgr import addsignal, paper, regions, styles, watchplan
+from fundmgr import addsignal, paper, plan_source, regions, styles, watchplan
 from fundmgr.engine import sleeve_review
 from fundmgr.web import nav
 from fundmgr.reporting.dashboard import benchmark_label, compute_stats, nav_chart_json
@@ -951,6 +951,7 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
 
         previous_criterion = watchplan.get_kill_text(store).get(tkr, "")
         previous_add = watchplan.get_add_text(store).get(tkr, "")
+        before = plan_source.snapshot(store, tkr)
         currency = meta["currency_map"].get(tkr)
         plan = watchplan.set_position_plan(
             store, tkr,
@@ -984,6 +985,7 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
             watchplan.save_add_analysis(store, tkr, add_analysis)
         elif not add_text:
             watchplan.save_add_analysis(store, tkr, None)
+        plan_source.stamp(store, tkr, plan_source.YOU, before)
 
         bits = []
         if plan["kill_criterion"]:
@@ -1109,6 +1111,7 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
                 return _back(f"No price available for {tkr} to anchor the review at.", 0)
             anchored = price
 
+        before = plan_source.snapshot(store, tkr)
         try:
             plan = addsignal.set_plan(
                 store, tkr, book=book or None, max_weight_pct=max_weight_pct,
@@ -1116,6 +1119,7 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
                 review_price=anchored)
         except ValueError as e:
             return _back(str(e), 0)
+        plan_source.stamp(store, tkr, plan_source.YOU, before)
 
         bits = []
         if plan.get("book"):

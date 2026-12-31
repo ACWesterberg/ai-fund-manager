@@ -1,0 +1,128 @@
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% set here_url = holding_url(h.book.key, h.ticker, "/plan") %}
+{% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Close">{{ icon("close") }}</a>{% endblock %}
+
+{% macro was(name) %}<input type="hidden" name="was_{{ name }}" value="{{ edit.was[name] }}">{% endmacro %}
+{% macro error(name) %}{% if edit.errors[name] %}<p class="field-error" id="{{ name }}-error">{{ icon("warn", 16) }} {{ edit.errors[name] }}</p>{% endif %}{% endmacro %}
+{% macro invalid(name) %}{% if edit.errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}{% endmacro %}
+
+{% block content %}
+<div class="narrow editor">
+  <nav class="tabs" aria-label="Parts of the plan">
+    {% for key, spec in parts.items() %}<a href="{{ here_url }}?part={{ key }}"{% if key == edit.part %} aria-current="true"{% endif %}>{{ spec[0] }}</a>{% endfor %}
+  </nav>
+  {% if edit.problem %}{{ ui.warn_box("Not saved.", edit.problem ~ " What you typed is still here.") }}{% endif %}
+  {% if edit.conflict %}{{ ui.warn_box("The plan changed while you were editing.", "Your text is kept. Check it against the new values, then save again.") }}{% endif %}
+
+  <form method="post" action="{{ here_url }}" id="plan-form" data-plan-form>
+    <input type="hidden" name="part" value="{{ edit.part }}">
+    {% if edit.part == "levels" %}
+    <input type="hidden" name="level" value="{{ level }}">
+    <div class="row-between editor-lead">
+      <p class="sub muted"><span data-needs-js hidden>Drag a line, or pick one and type</span><noscript>Type the levels</noscript></p>
+      {% if h.price %}<p class="sub"><b>{{ h.price|money(2) }}</b> {{ h.currency }} {{ h.price_from|replace("price from ", "on ") if h.stale else "now" }}</p>{% endif %}
+    </div>
+    {% if chart %}
+    <div class="chart editor-chart">
+      <div class="chart-plot" data-level-plot data-low="{{ chart.low }}" data-high="{{ chart.high }}" data-price="{{ h.price or '' }}" data-base="{{ base or '' }}">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="{{ chart.label }}"><path class="chart-line" d="{{ chart.path }}"/></svg>
+        <i class="chart-end" style="left:{{ chart.end.x }}%;top:{{ chart.end.y }}%"></i>
+        {% for l in chart.lines %}<div class="level-was" data-was-line="{{ l.name }}" style="top:{{ l.y }}%" hidden></div>{% endfor %}
+        {% for c in cards %}{% set drawn = chart.lines|selectattr("name", "equalto", c.name)|first %}
+        <div class="level-line{{ ' active' if c.name == level else '' }}" data-line="{{ c.name }}" style="top:{{ drawn.y if drawn else 50 }}%"{% if not drawn %} hidden{% endif %}>
+          <span class="level-name">{{ c.label|lower }} <b data-line-value>{{ edit.values[c.name] }}{{ " %" if c.name == "drop" else "" }}</b></span>
+          <button class="level-handle" type="button" data-handle="{{ c.name }}" aria-label="Move the {{ c.label|lower }} line" data-needs-js hidden></button>
+        </div>{% endfor %}
+      </div>
+      <div class="chart-axis chart-label" aria-hidden="true">{% for a in chart.axis %}<span>{{ a.label }}</span>{% endfor %}</div>
+    </div>
+    {% endif %}
+    <div class="segmented level-pick" role="group" aria-label="Line" data-needs-js hidden>
+      {% for c in cards %}<button type="button" data-pick="{{ c.name }}" aria-pressed="{{ 'true' if c.name == level else 'false' }}">{{ c.label }}</button>{% endfor %}
+    </div>
+    {% for c in cards %}
+    <div class="card level-card" data-level="{{ c.name }}">
+      {{ was(c.name) }}
+      <div class="row-between"><label class="row-title" for="f-{{ c.name }}">{{ c.label }}</label><span class="sub muted">{{ c.was }}</span></div>
+      <div class="stepper">
+        <button class="icon-button soft" type="button" data-step="-{{ c.step }}" aria-label="Lower" data-needs-js hidden>{{ icon("minus") }}</button>
+        <span class="stepper-field"><input id="f-{{ c.name }}" name="{{ c.name }}" value="{{ edit.values[c.name] }}" inputmode="decimal" autocomplete="off" placeholder="none"{{ invalid(c.name) }}><span class="unit">{{ c.unit }}</span></span>
+        <button class="icon-button soft" type="button" data-step="{{ c.step }}" aria-label="Higher" data-needs-js hidden>{{ icon("plus") }}</button>
+      </div>
+      {{ error(c.name) }}
+      <p class="sub muted level-does"><span data-away-part{% if not c.away %} hidden{% endif %}><b data-away>{{ c.away }}</b> from today · </span>{{ c.does }}</p>
+    </div>
+    {% endfor %}
+    <div class="card">
+      {{ was("horizon") }}
+      <label class="field-label flat" for="f-horizon">Look at it again on</label>
+      <input class="field" id="f-horizon" name="horizon" type="date" value="{{ edit.values.horizon }}"{{ invalid("horizon") }}>
+      {{ error("horizon") }}
+    </div>
+    {% elif edit.part == "reasons" %}
+    {% for name, hint in (("thesis", "The reason in your own words. A later review is held against it."), ("kill", "What would prove it wrong. The nightly check reads this against reports and prices.")) %}
+    {{ was(name) }}
+    <label class="field-label" for="f-{{ name }}">{{ labels[name] }}</label>
+    <textarea class="field area" id="f-{{ name }}" name="{{ name }}" rows="6"{{ invalid(name) }}>
+{{ edit.values[name] }}</textarea>
+    {{ error(name) }}<p class="sub muted">{{ hint }}</p>
+    {% endfor %}
+    {% else %}
+    {{ was("add") }}
+    <label class="field-label" for="f-add">{{ labels.add }}</label>
+    <textarea class="field area" id="f-add" name="add" rows="5"{{ invalid("add") }}>
+{{ edit.values.add }}</textarea>
+    {{ error("add") }}<p class="sub muted">What has to be true before you add to it.</p>
+    {% for name, hint in (("max_weight", "percent of " ~ h.book.label), ("tranche", "percent at a time")) %}
+    {{ was(name) }}
+    <label class="field-label" for="f-{{ name }}">{{ labels[name] }}, {{ hint }}</label>
+    <input class="field" id="f-{{ name }}" name="{{ name }}" value="{{ edit.values[name] }}" inputmode="decimal" autocomplete="off" placeholder="none"{{ invalid(name) }}>
+    {{ error(name) }}
+    {% endfor %}
+    {{ was("gate") }}
+    <label class="field-label" for="f-gate">{{ labels.gate }}</label>
+    <select class="field" id="f-gate" name="gate"{{ invalid("gate") }}>
+      {% if not edit.was.gate %}<option value="">Not set</option>{% endif %}
+      {% for key, text in gates.items() %}<option value="{{ key }}"{% if key == edit.values.gate %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    {{ error("gate") }}
+    {% endif %}
+    <p class="sub muted editor-note">A plan edit by hand asks for your password</p>
+    <button class="btn dark block tall" type="submit" data-save>Save{% if edit.summary and not edit.errors %} · {{ edit.summary|join(", ")|lower }}{% endif %}</button>
+  </form>
+
+  {% if writing %}<p class="sub muted">The AI is writing plans for {{ h.book.label }} right now.</p>
+  {% else %}
+  <details class="revise"><summary class="link">Ask the AI to revise instead</summary>
+    <form class="card stack" method="post" action="{{ holding_url(h.book.key, h.ticker, '/write-plan') }}">
+      <input type="hidden" name="overwrite" value="yes">
+      <p>It writes every part of the plan again, the ones you edited included. What you typed here is not saved.</p>
+      <button class="btn soft block" type="submit">Rewrite the whole plan</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block sheets %}
+{% if confirm %}
+<dialog class="bottom-sheet confirm-sheet" id="confirm-sheet" aria-labelledby="confirm-title" data-modal open>
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <form class="stack" method="post" action="{{ here_url }}">
+    <input type="hidden" name="part" value="{{ edit.part }}"><input type="hidden" name="level" value="{{ level }}">
+    {% for name in parts[edit.part][1] %}{{ was(name) }}<input type="hidden" name="{{ name }}" value="{{ edit.values[name] }}">{% endfor %}
+    <h2 class="sheet-title" id="confirm-title">Confirm it’s you</h2>
+    <p class="muted">You’re changing a plan by hand</p>
+    <div class="card near-card">{{ ui.mono(h.ticker, h.name) }}<span class="order-text"><b>{{ h.name }} · {{ h.book.label }}</b>{% for line in edit.summary %}<span class="sub muted">{{ line }}</span>{% endfor %}</span></div>
+    <label class="field-label" for="f-password">Password</label>
+    <input class="field" id="f-password" name="password" type="password" autocomplete="current-password" autofocus{% if refused %} aria-invalid="true" aria-describedby="password-error"{% endif %}>
+    {% if refused %}<p class="field-error" id="password-error">{{ icon("warn", 16) }} {{ refused }}</p>{% endif %}
+    <button class="btn primary block tall" type="submit">Confirm and save</button>
+    <button class="btn plain block" type="submit" name="cancel" value="1" data-close-sheet>Cancel</button>
+    <p class="sub muted confirm-note">Asked at most every 30 minutes, and only for plan edits by hand</p>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

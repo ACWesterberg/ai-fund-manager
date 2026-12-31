@@ -73,6 +73,42 @@
 <button class="select" type="button" aria-label="Period: {{ value }}" disabled>{{ value }} {{ icon("chevron-down", 16) }}</button>
 {%- endmacro %}
 
+{# The account switcher in the band. `keep` is hidden inputs the page needs back. #}
+{% macro account_switcher(books, selected, action, keep="") -%}
+<form class="switcher-form" method="get" action="{{ action }}">
+  {{ keep }}
+  <span class="switcher"><select name="account" aria-label="Account" data-submit>
+    <option value="">All accounts</option>
+    {% for b in books %}<option value="{{ b.key }}"{% if b.key == selected %} selected{% endif %}>{{ b.label }}</option>{% endfor %}
+  </select>{{ icon("chevron-down", 16) }}</span>
+  <noscript><button class="ctl" type="submit">Show</button></noscript>
+</form>
+{%- endmacro %}
+
+{# A native select that sends its form when changed. options is a list of (value, label). #}
+{% macro select(name, label, options, value) -%}
+<span class="select-wrap"><select class="select" name="{{ name }}" aria-label="{{ label }}" data-submit>
+  {% for v, text in options %}<option value="{{ v }}"{% if v == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>{{ icon("chevron-down", 16) }}</span>
+{%- endmacro %}
+
+{# HoldingRow: one name in a book's list. The line under it names what is off (a
+   stale price, a missing plan, no sector) where it is off. h is portfolio.Holding. #}
+{% macro holding_row(h, shared_day=none, book_label=False) -%}
+{%- set facts = [h.book.label] if book_label else [] -%}
+{%- if h.weight is not none %}{% set _ = facts.append("%.1f %%"|format(h.weight)) %}{% endif -%}
+{%- if h.gain_pct is not none %}{% set _ = facts.append(h.gain_pct|change) %}{% endif -%}
+{%- set flags = h.flags(shared_day, sector=book_label) -%}
+<a class="holding-row" href="{{ holding_url(h.book.key, h.ticker) }}">
+  {{ mono(h.ticker, h.name, "sm") }}
+  <span class="order-text"><b>{{ h.name }}</b>
+    <span class="sub muted">{{ facts|join(" · ") }}</span>
+    {% if flags %}<span class="sub holding-flags">{{ flags|join(" · ") }}</span>{% endif %}
+  </span>
+  <b class="holding-value">{{ h.value|money }}</b>
+</a>
+{%- endmacro %}
+
 {# Segmented: options is a list of {label, href, selected}. #}
 {% macro segmented(options, label) -%}
 <div class="segmented" role="group" aria-label="{{ label }}">

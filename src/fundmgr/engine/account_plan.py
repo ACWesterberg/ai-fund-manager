@@ -273,9 +273,10 @@ def generate(meta: dict, store: Store, tickers: list[str], cfg=None) -> AccountP
 def install(store: Store, meta: dict, plan: PositionPlan, *, overwrite: bool = False,
             analyse: bool = True) -> list[str]:
     """Write one plan into the book. Returns the fields actually written."""
-    from fundmgr import addsignal, watchplan
+    from fundmgr import addsignal, plan_source, watchplan
 
     t = plan.ticker.strip().upper()
+    before = plan_source.snapshot(store, t)
     currency = meta["currency_map"].get(t)
     rule = watchplan.get_kill_rules(store).get(t) or {}
     written: list[str] = []
@@ -323,6 +324,7 @@ def install(store: Store, meta: dict, plan: PositionPlan, *, overwrite: bool = F
     note["stance_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     notes[t] = note
     store.set_meta("paper_position_notes", json.dumps(notes))
+    plan_source.stamp(store, t, plan_source.AI, before)
     return written
 
 

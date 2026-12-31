@@ -1,8 +1,9 @@
 """The redesigned interface (design system v2.1), served under /ui beside the old pages.
 
 Built in slices. Today is real: what waits on the owner, read in `web/today.py`,
-opened in `web/today_sheet.py` and acted on in `web/today_actions.py`. The other
-main pages are placeholders that say what will fill them; `/ui/kit` shows every
+opened in `web/today_sheet.py` and acted on in `web/today_actions.py`. So is
+Portfolio (`web/portfolio.py`), with a page per holding (`web/holding.py`) and its
+plan editor (`web/plan_editor.py`). The other main pages are placeholders that say what will fill them; `/ui/kit` shows every
 component on the real tokens. See `redesign/` for the design it is built from.
 """
 from __future__ import annotations
@@ -14,12 +15,13 @@ from collections import OrderedDict
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Form, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
+from fundmgr.web import auth, holding, plan_editor, portfolio, today_actions, today_sheet
 from fundmgr.web import today as today_view
-from fundmgr.web import today_actions, today_sheet
 
 WEB_DIR = Path(__file__).parent
 TEMPLATES_DIR = WEB_DIR / "templates"
@@ -37,10 +39,6 @@ NAV: tuple[tuple[str, str, str, str], ...] = (
 
 # What each main page will hold, said on its placeholder until its slice is built.
 PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "portfolio": {
-        "what": "Real money across your accounts: holdings, accounts and activity.",
-        "old_path": "/accounts", "old_label": "Accounts",
-    },
     "evidence": {
         "what": "How the fund compares with the rules-only baseline and the index.",
         "old_path": "/learnings", "old_label": "Learnings",
@@ -103,6 +101,7 @@ def asset(path: str) -> str:
 env = Environment(loader=FileSystemLoader(str(TEMPLATES_DIR)), autoescape=True)
 env.filters["money"] = fmt_money
 env.filters["change"] = fmt_change
+env.filters["day"] = lambda d: f"{d:%a} {today_view.ui_charts.day_label(d)}"
 
 
 def today_url(view: today_view.Today, item: str = "", done: str = "") -> str:
@@ -117,7 +116,12 @@ def action_url(item_id: str, action: str) -> str:
     return f"{PREFIX}/items/{quote(item_id, safe='')}/{action}"
 
 
-env.globals.update(asset=asset, monogram=monogram, ui_prefix=PREFIX, ui_nav=NAV,
+def holdings_url(book: str = "", show: str = "", sector: str = "") -> str:
+    shown = urlencode({k: v for k, v in (("book", book), ("show", show), ("sector", sector)) if v})
+    return f"{PREFIX}/holdings" + (f"?{shown}" if shown else "")
+
+
+env.globals.update(asset=asset, holding_url=today_sheet.holding_url, holdings_url=holdings_url, monogram=monogram, ui_prefix=PREFIX, ui_nav=NAV,
                    today_url=today_url, action_url=action_url)
 
 
@@ -132,8 +136,12 @@ _DONE_MAX = 50
 
 
 def _remember(result: today_actions.Result, item_id: str) -> str:
+    return _say(result.text, item_id if result.undo else "")
+
+
+def _say(text: str, undo: str = "") -> str:
     token = secrets.token_urlsafe(8)
-    _DONE[token] = {"text": result.text, "undo": item_id if result.undo else ""}
+    _DONE[token] = {"text": text, "undo": undo}
     while len(_DONE) > _DONE_MAX:
         _DONE.popitem(last=False)
     return token
@@ -184,10 +192,153 @@ def item_action(item_id: str, action: str, reason: str = Form(""), period: str =
     done = _remember(result, item_id)
     if back == "earlier":
         return RedirectResponse(f"{PREFIX}/earlier?done={done}", status_code=303)
+    if back.startswith("holding:") and back.count(":") == 2:
+        _, book, ticker = back.split(":")
+        return RedirectResponse(today_sheet.holding_url(book, ticker, f"?done={done}"), status_code=303)
     query = {"account": account, "period": period, "done": done}
     if action == "ticket":
         query["item"] = item_id  # the ticket, or why there is none, is in the sheet
     return RedirectResponse(f"{PREFIX}/?{urlencode(query)}", status_code=303)
+
+
+def _plural(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+@router.get("/portfolio", response_class=HTMLResponse)
+def portfolio_page(account: str = "", done: str = "") -> HTMLResponse:
+    view = today_view.build(account=account)
+    cards = portfolio.cards(view)
+    days = [h.price_day for c in cards for h in c.holdings if h.price_day]
+    paper_count = portfolio.paper_books()
+    return render(
+        "ui/portfolio.html", active="portfolio", title="Portfolio", view=view,
+        nav_count=view.nav_count, cards=cards, mix=portfolio.mix(cards),
+        total=portfolio.total(view), problems=portfolio.shared_problems(view),
+        old_day=portfolio.old_prices([h for c in cards for h in c.holdings]), empty=not any(b.shares or b.nav for b in view.books),
+        meta=f"prices {max(days):%a} {today_view.ui_charts.day_label(max(days))}" if days else "",
+        paper=f"{_plural(paper_count, 'paper book')} · not in the total" if paper_count else "",
+        done=_DONE.pop(done, None))
+
+
+@router.get("/holdings", response_class=HTMLResponse)
+def holdings_page(book: str = "", show: str = "", sector: str = "", done: str = "") -> HTMLResponse:
+    view = today_view.build()
+    book = book if book in {b.key for b in view.books} else ""
+    rows = portfolio.holdings(view, [b for b in view.books if book in ("", b.key)])
+    return render(
+        "ui/holdings.html", active="portfolio", title="Holdings", back=f"{PREFIX}/portfolio",
+        view=view, nav_count=view.nav_count, book=book, show=show, sector=sector, every=len(rows),
+        rows=portfolio.filtered(rows, show, sector), old_day=portfolio.old_prices(rows), sectors=portfolio.sectors(rows),
+        filters=portfolio.FILTERS, done=_DONE.pop(done, None))
+
+
+def _held(view: today_view.Today, book: str, ticker: str) -> portfolio.Holding | None:
+    found = holding.find(view, book, ticker)
+    return portfolio.holding(view, *found) if found else None
+
+
+def _not_held(done: str = "") -> RedirectResponse:
+    """A name that was sold, often by the button just pressed: the list, and what it said."""
+    said = done if done in _DONE else _say("That holding is no longer in the portfolio.")
+    return RedirectResponse(f"{PREFIX}/portfolio?done={said}", status_code=303)
+
+
+@router.get("/holding/{book}/{ticker}", response_class=HTMLResponse)
+def holding_page(book: str, ticker: str, since: str = "All", done: str = "") -> Response:
+    view = today_view.build()
+    h = _held(view, book, ticker)
+    if h is None:
+        return _not_held(done)
+    since = since if since in holding.SINCE else "All"
+    is_fund = h.book.key == today_view.FUND
+    open_items = holding.open_items(view, h)
+    said = {(i["sheet"].get("run") or {}).get("quote") for i in open_items[:1]}
+    return render(
+        "ui/holding.html", active="portfolio", title=h.name, back=f"{PREFIX}/portfolio",
+        nav_count=view.nav_count, h=h, view=view, is_fund=is_fund,
+        here={"period": "1M", "account": "", "back": f"holding:{h.book.key}:{h.ticker}"},
+        elsewhere=holding.elsewhere(view, h.book, h.ticker), since=since, ranges=holding.SINCE,
+        chart=holding.chart(h, since), open_items=open_items,
+        plan=holding.plan(h, said - {None}), timeline=holding.timeline(h),
+        writing=not is_fund and holding.plan_running(h.book), done=_DONE.pop(done, None))
+
+
+def _account_holding(book: str, ticker: str) -> tuple[today_view.Today, portfolio.Holding | None]:
+    if book == today_view.FUND:
+        raise HTTPException(status_code=404)
+    view = today_view.build()
+    return view, _held(view, book, ticker)
+
+
+def _editor(view: today_view.Today, h: portfolio.Holding, edit: plan_editor.Edit,
+            level: str = "", confirm: bool = False, refused: str = "") -> HTMLResponse:
+    cards = plan_editor.level_cards(h, edit) if edit.part == "levels" else []
+    return render(
+        "ui/plan_editor.html", active="portfolio", title=f"Edit plan · {h.name}",
+        nav_count=view.nav_count, back=today_sheet.holding_url(h.book.key, h.ticker), h=h, edit=edit,
+        parts=plan_editor.PARTS, labels=plan_editor.LABELS, gates=plan_editor.GATES,
+        cards=cards, chart=plan_editor.chart(h, cards) if cards else None,
+        base=plan_editor.drop_base(h), level=plan_editor.active_level(edit, level),
+        confirm=confirm, refused=refused, writing=holding.plan_running(h.book))
+
+
+@router.get("/holding/{book}/{ticker}/plan", response_class=HTMLResponse)
+def plan_page(book: str, ticker: str, part: str = "levels", level: str = "") -> Response:
+    view, h = _account_holding(book, ticker)
+    if h is None:
+        return _not_held()
+    return _editor(view, h, plan_editor.read(h, part if part in plan_editor.PARTS else "levels"), level)
+
+
+@router.post("/holding/{book}/{ticker}/plan")
+async def save_plan(request: Request, book: str, ticker: str) -> Response:
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    return await run_in_threadpool(_save_plan, request, book, ticker, form)
+
+
+def _save_plan(request: Request, book: str, ticker: str, form: dict[str, str]) -> Response:
+    view, h = _account_holding(book, ticker)
+    if h is None:
+        return _not_held()
+    part, level = form.get("part", ""), form.get("level", "")
+    if part not in plan_editor.PARTS:
+        raise HTTPException(status_code=404)
+    edit = plan_editor.read(h, part, form)
+    if edit.errors or edit.conflict or "cancel" in form:
+        return _editor(view, h, edit, level)
+    page = today_sheet.holding_url(h.book.key, h.ticker)
+    if not edit.changes:
+        return RedirectResponse(f"{page}?done={_say('Nothing was changed.')}", status_code=303)
+    asked = not auth.recently_confirmed(request)
+    if asked:
+        refused = auth.check_password(request, form["password"]) if "password" in form else ""
+        if refused or "password" not in form:
+            return _editor(view, h, edit, level, confirm=True, refused=refused)
+    try:
+        plan_editor.save(h, edit)
+    except plan_editor.SaveFailed as exc:
+        edit.problem = str(exc)[:200] or "The database could not be written."
+        return _editor(view, h, edit, level)
+    response = RedirectResponse(f"{page}?done={_say('Saved · ' + ', '.join(edit.summary))}",
+                                status_code=303)
+    if asked:
+        auth.remember_confirmation(request, response)
+    return response
+
+
+@router.post("/holding/{book}/{ticker}/write-plan")
+def write_plan(book: str, ticker: str, overwrite: str = Form("")) -> RedirectResponse:
+    """Let the AI write the plan, or with `overwrite` replace what is there."""
+    from fundmgr.web import paper as paper_web
+    _view, h = _account_holding(book, ticker)
+    if h is None:
+        return _not_held()
+    started = paper_web._start_plan_job(h.book.slug, [h.ticker], overwrite=overwrite == "yes")
+    said = _say("The AI is writing the plan. It takes a minute or two." if started
+                else f"The AI is already writing plans for {h.book.label}. Try again when it is done.")
+    return RedirectResponse(today_sheet.holding_url(h.book.key, h.ticker, f"?done={said}"),
+                            status_code=303)
 
 
 @router.get("/{page}", response_class=HTMLResponse)

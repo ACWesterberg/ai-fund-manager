@@ -5,7 +5,8 @@
 {% import "ui/_macros.html" as ui with context %}
 
 {% macro act(s, a, view, grow=True) -%}
-{%- if a.reason %}
+{%- if a.href %}<a class="btn {{ a.variant }}" href="{{ a.href }}">{{ a.label }}</a>
+{%- elif a.reason %}
 <details class="decline">
   <summary class="btn {{ a.variant }} block">{{ a.label }}</summary>
   <form method="post" action="{{ action_url(s.id, a.action) }}">
@@ -24,6 +25,35 @@
 
 {% macro hidden(view) -%}
 <input type="hidden" name="period" value="{{ view.period }}"><input type="hidden" name="account" value="{{ view.account }}">
+{%- if view.back %}<input type="hidden" name="back" value="{{ view.back }}">{% endif %}
+{%- endmacro %}
+
+{# What the model said, in its own words and labelled as the model's. #}
+{% macro run_card(s) -%}
+{% if s.run and s.run.quote %}
+<section class="card item-card" aria-label="{{ s.run.title }}">
+  <div class="row-between">
+    <h3 class="row-title">{{ s.run.title }}{% if s.run.when %} <span class="sub muted">{{ s.run.when }}</span>{% endif %}</h3>
+    {% if s.run.total %}{{ ui.beads(s.run.agreed, s.run.total, "runs") }}{% endif %}
+  </div>
+  {% if s.run.line %}<p class="sub muted">{{ s.run.line }}</p>{% endif %}
+  <blockquote>{{ s.run.quote }}</blockquote>
+  <p class="sub muted">Written by the model</p>
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# What can be done about it. The holding page shows the same buttons on their own,
+   without the link that would lead back to itself. #}
+{% macro item_actions(s, view, link=True) -%}
+{% if s.ticket or s.primary or s.buttons or (link and s.link) %}
+<div class="item-actions">
+  {% if s.ticket %}{{ ui.ticket_bar(s.ticket.url, s.ticket.small, s.ticket.order) }}{% endif %}
+  {% if s.primary %}{{ act(s, s.primary, view, False) }}{% endif %}
+  {% if s.buttons %}<div class="action-row">{% for a in s.buttons %}{{ act(s, a, view) }}{% endfor %}</div>{% endif %}
+  {% if link and s.link %}{{ ui.link(s.link.label, s.link.href) }}{% endif %}
+</div>
+{% endif %}
 {%- endmacro %}
 
 {% macro item_sheet(s, view, uid, closable=False) -%}
@@ -49,17 +79,7 @@
   {% for n in s.why.notes %}<p class="sub muted">{{ n }}</p>{% endfor %}
 </section>
 {% endif %}
-{% if s.run and s.run.quote %}
-<section class="card item-card" aria-label="{{ s.run.title }}">
-  <div class="row-between">
-    <h3 class="row-title">{{ s.run.title }}{% if s.run.when %} <span class="sub muted">{{ s.run.when }}</span>{% endif %}</h3>
-    {% if s.run.total %}{{ ui.beads(s.run.agreed, s.run.total, "runs") }}{% endif %}
-  </div>
-  {% if s.run.line %}<p class="sub muted">{{ s.run.line }}</p>{% endif %}
-  <blockquote>{{ s.run.quote }}</blockquote>
-  <p class="sub muted">Written by the model</p>
-</section>
-{% endif %}
+{{ run_card(s) }}
 {% if s.headlines %}
 <section class="card item-card" aria-label="News since the plan"><h3 class="row-title">News since the plan</h3>
   <ul class="headlines">{% for h in s.headlines %}<li>{{ h }}</li>{% endfor %}</ul></section>
@@ -68,12 +88,5 @@
 <div class="card item-card"><h3 class="row-title">The order</h3><p class="selectable">{{ s.order_text }}</p>
   {% if s.order_note %}<p class="sub muted">{{ s.order_note }}</p>{% endif %}</div>
 {% endif %}
-{% if s.ticket or s.primary or s.buttons or s.link %}
-<div class="item-actions">
-  {% if s.ticket %}{{ ui.ticket_bar(s.ticket.url, s.ticket.small, s.ticket.order) }}{% endif %}
-  {% if s.primary %}{{ act(s, s.primary, view, False) }}{% endif %}
-  {% if s.buttons %}<div class="action-row">{% for a in s.buttons %}{{ act(s, a, view) }}{% endfor %}</div>{% endif %}
-  {% if s.link %}{{ ui.link(s.link.label, s.link.href) }}{% endif %}
-</div>
-{% endif %}
+{{ item_actions(s, view) }}
 {%- endmacro %}

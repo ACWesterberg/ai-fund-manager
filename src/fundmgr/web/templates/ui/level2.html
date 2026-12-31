@@ -1,12 +1,22 @@
 {# A level-2 page (holding, book, run, plan editor): band with back, a centred
-   title and Ask; no nav. Pass `back` (a path) and `title`. #}
+   title and Ask; no floating nav. Pass `back` (a path) and `title`, and `active`
+   when the page belongs under a main page, which gives it the rail on desktop. #}
 {% extends "ui/base.html" %}
 {% from "ui/_icons.html" import icon %}
+{% block app_class %}{{ "level-2" if active else "" }}{% endblock %}
+{% block rail %}{% if active %}{% include "ui/_rail.html" %}{% endif %}{% endblock %}
 {% block band %}
 <div class="band-bar">
-  <a class="icon-button" href="{{ back }}" aria-label="Back">{{ icon("back") }}</a>
-  <h1 class="title-centre">{{ title }}</h1>
+  {% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Back">{{ icon("back") }}</a>{% endblock %}
+  {% block band_title %}<h1 class="title-centre">{{ title }}</h1>{% endblock %}
   <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
 </div>
 {% block band_extra %}{% endblock %}
+{% endblock %}
+{% block toast %}
+{% if done %}
+<div class="toast" role="status" data-served-toast><span>{{ done.text }}</span>
+  {% if done.undo %}<form method="post" action="{{ action_url(done.undo, 'undo') }}">{% if here %}<input type="hidden" name="back" value="{{ here.back }}">{% endif %}<button class="ctl" type="submit">Undo</button></form>{% endif %}
+</div>
+{% endif %}
 {% endblock %}

@@ -29,6 +29,9 @@ from fundmgr.config import DATA_DIR, ROOT
 load_dotenv(ROOT / ".env")
 
 COOKIE = "fund_session"
+# A plan edited by hand asks for the password again, at most this often.
+CONFIRM_COOKIE = "fund_confirm"
+CONFIRM_MINUTES = 30
 SESSION_DAYS = 90            # the wall display should not have to log in every week
 MAX_FAILURES = 8             # per client, per window, before logins are refused
 FAILURE_WINDOW = 15 * 60
@@ -103,6 +106,43 @@ def _valid_basic(header: str, password: str) -> bool:
     except (ValueError, binascii.Error):
         return False
     return hmac.compare_digest(decoded, f"{username}:{password}".encode())
+
+
+def _confirm_mac(expiry: str, password: str) -> str:
+    """Signed for this purpose only, so a login cookie never passes as one of these."""
+    key = hmac.new(_server_key(), f"fund-confirm:{password}".encode(), hashlib.sha256).digest()
+    return hmac.new(key, expiry.encode(), hashlib.sha256).hexdigest()
+
+
+def recently_confirmed(request: Request) -> bool:
+    """Whether the password was typed again within the last `CONFIRM_MINUTES`."""
+    password = os.getenv("FUND_WEB_PASSWORD", "")
+    expiry, _, mac = request.cookies.get(CONFIRM_COOKIE, "").partition(".")
+    if not password or not expiry.isdigit() or int(expiry) <= time.time():
+        return False
+    return hmac.compare_digest(mac.encode(), _confirm_mac(expiry, password).encode())
+
+
+def check_password(request: Request, typed: str) -> str:
+    """'' when right, else what to say. Counts toward the same lockout as the login,
+    so this is not a second, unlimited place to guess the code."""
+    password, key = os.getenv("FUND_WEB_PASSWORD", ""), _client(request)
+    if not password:
+        return "No password is set on the server, so this can’t be confirmed."
+    if _throttled(key):
+        return "Too many attempts. Wait a while and try again."
+    if not hmac.compare_digest(typed.encode(), password.encode()):
+        _record_failure(key)
+        return "That’s not the password."
+    _failures.pop(key, None)
+    return ""
+
+
+def remember_confirmation(request: Request, response: Response) -> None:
+    expiry = str(int(time.time()) + CONFIRM_MINUTES * 60)
+    value = f"{expiry}.{_confirm_mac(expiry, os.getenv('FUND_WEB_PASSWORD', ''))}"
+    response.set_cookie(CONFIRM_COOKIE, value, max_age=CONFIRM_MINUTES * 60, httponly=True,
+                        samesite="strict", secure=_is_https(request), path="/ui")
 
 
 def _client(request: Request) -> str:
@@ -243,6 +283,7 @@ async def protect_dashboard(
             return JSONResponse({"detail": "Cross-origin writes are not allowed"}, status_code=403)
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(COOKIE, path="/")
+        response.delete_cookie(CONFIRM_COOKIE, path="/ui")
         return response
 
     # Every credential check is throttled, not only the login form: a wrong

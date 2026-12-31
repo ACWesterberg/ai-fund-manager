@@ -1,0 +1,52 @@
+{% extends "ui/main.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+
+{% block meta %}{{ meta }}{% endblock %}
+{% block switcher %}{{ ui.account_switcher(view.books, view.account, ui_prefix ~ "/portfolio") }}{% endblock %}
+
+{% block band_extra %}
+<section class="band-extra portfolio-total" aria-label="Real money">
+  <h2 class="heading">{{ total.heading }}</h2>
+  <div class="figure-xl">{{ total.sum|money }} <span class="unit">SEK</span></div>
+  {% if total.warn %}<p class="warn-line">{{ icon("warn", 16) }} {{ total.warn }}</p>{% endif %}
+  {% if mix|length > 1 %}
+  <div class="mix-bar" aria-hidden="true">{% for s in mix %}<span class="s{{ s.tone }}" style="flex-grow:{{ s.share }}"></span>{% endfor %}</div>
+  <ul class="mix-legend">{% for s in mix %}<li><i class="s{{ s.tone }}"></i>{{ s.label }} <b>{{ "%.0f"|format(s.share) }} %</b></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block content %}
+{% if empty %}
+{% call ui.empty("No real holdings yet", "Add an account from Montrose, a file, a screenshot or by hand.") %}
+<p class="empty-action">{{ ui.button("Add holdings", "primary", href="/accounts") }}</p>
+{% endcall %}
+{% else %}
+{% if problems %}<div class="stack shared-problems">{% for p in problems %}{{ ui.warn_box(p.title, "· " ~ p.sub) }}{% endfor %}</div>{% endif %}
+<div class="book-cards">
+  {% for c in cards %}
+  <section class="card book-card" aria-labelledby="book-{{ loop.index }}">
+    <div class="row-between">
+      <h2 class="row-title" id="book-{{ loop.index }}">{{ c.book.label }} {{ ui.money_tag("real", inline=True) }}</h2>
+      <b class="book-value">{% if c.value is not none %}{{ c.value|money }}{% else %}no value yet{% endif %}</b>
+    </div>
+    <p class="sub muted">{{ c.line }}</p>
+    {% for p in c.problems %}{{ ui.warn_box(p.title, "· " ~ p.sub) }}{% endfor %}
+    {% if c.holdings %}<div class="holding-rows">{% for h in c.holdings %}{{ ui.holding_row(h, old_day) }}{% endfor %}</div>
+    {% else %}<p class="sub muted">Nothing held. The whole value is cash.</p>{% endif %}
+    <div class="row-between book-foot">
+      <span class="sub muted">Cash {{ c.cash|money }}</span>
+      {% if c.more %}{{ ui.link("All " ~ (c.holdings|length + c.more) ~ " holdings", holdings_url(c.book.key)) }}{% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{{ ui.link("Every holding, with filters", holdings_url()) }}
+{% endif %}
+{% if paper %}<div class="card dashed paper-line"><span class="row">{{ ui.money_tag("paper") }} <span class="sub muted">{{ paper }}</span></span>{{ ui.link("Open", "/paper") }}</div>{% endif %}
+{% endblock %}
+
+{% block toast %}
+{% if done %}<div class="toast" role="status" data-served-toast><span>{{ done.text }}</span></div>{% endif %}
+{% endblock %}

@@ -23,6 +23,7 @@ import os
 import re
 from datetime import datetime, timezone
 
+from fundmgr import plan_source
 from fundmgr.config import DATA_DIR, FeeConfig
 from fundmgr.state.models import NavPoint, RecommendationLog, Transaction
 from fundmgr.state.store import Store
@@ -1278,7 +1279,7 @@ def _has_plan(store: Store, ticker: str) -> bool:
 def _retag_plan(store: Store, old: str, new: str) -> list[str]:
     """Move every plan entry from `old` to `new`. Returns what moved."""
     moved: list[str] = []
-    for key in _PLAN_MAPS:
+    for key in (*_PLAN_MAPS, plan_source.KEY):
         try:
             data = json.loads(store.get_meta(key) or "{}")
         except json.JSONDecodeError:

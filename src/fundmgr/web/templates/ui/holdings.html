@@ -1,0 +1,22 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  <nav class="segmented" aria-label="Show">
+    {% for key, label in filters %}<a href="{{ holdings_url(book, key, sector) }}" aria-pressed="{{ 'true' if key == show else 'false' }}">{{ label }}</a>{% endfor %}
+  </nav>
+  <form class="filter-row" method="get" action="{{ ui_prefix }}/holdings">
+    <input type="hidden" name="show" value="{{ show }}">
+    {% set books = [("", "All accounts")] %}{% for b in view.books %}{% set _ = books.append((b.key, b.label)) %}{% endfor %}
+    {{ ui.select("book", "Account", books, book) }}
+    {% set classes = [("", "All sectors")] %}{% for s in sectors %}{% set _ = classes.append((s, s)) %}{% endfor %}
+    {{ ui.select("sector", "Sector", classes, sector) }}
+    <noscript><button class="ctl" type="submit">Show</button></noscript>
+    <span class="sub muted filter-count">{{ rows|length }} of {{ every }}</span>
+  </form>
+  {% if rows and old_day %}<p class="sub warn-text">Prices from {{ old_day|day }}</p>{% endif %}
+  {% if rows %}<div class="card holding-rows">{% for h in rows %}{{ ui.holding_row(h, old_day, book_label=True) }}{% endfor %}</div>
+  {% elif every %}{% call ui.empty("Nothing matches", "No holding fits these filters.") %}<p class="empty-action">{{ ui.button("Show all", "soft", href=holdings_url()) }}</p>{% endcall %}
+  {% else %}{{ ui.empty("No holdings here", "They appear when a fill is booked or an account is synced.") }}{% endif %}
+</div>
+{% endblock %}

@@ -3251,7 +3251,7 @@ def paper_plan(slug: str, ticker: str, kill: str | None, add_criterion: str | No
         fund paper-plan my-sleeve NVDA --kill "loses the Apple socket" \\
             --max-drop 25 --months 12
     """
-    from fundmgr import watchplan
+    from fundmgr import plan_source, watchplan
     from fundmgr.paper import open_portfolio
     try:
         meta, store = open_portfolio(slug)
@@ -3259,6 +3259,7 @@ def paper_plan(slug: str, ticker: str, kill: str | None, add_criterion: str | No
         raise click.ClickException(f"No portfolio '{slug}' — see 'fund paper-list'.")
 
     tkr = ticker.upper()
+    before = plan_source.snapshot(store, tkr)
     if clear:
         watchplan.clear_position_plan(store, tkr)
         click.echo(f"✓ Cleared the watch plan for {tkr} in {meta['name']}.")
@@ -3280,6 +3281,7 @@ def paper_plan(slug: str, ticker: str, kill: str | None, add_criterion: str | No
                 store, tkr, watchplan.analyse_criterion(text, kind="add", store=store))
         elif not text:
             watchplan.save_add_analysis(store, tkr, None)
+    plan_source.stamp(store, tkr, plan_source.YOU, before)
 
     click.echo(f"✓ {tkr} in {meta['name']}:")
     click.echo(f"  Kill criterion: {plan['kill_criterion'] or '—'}")
@@ -3354,11 +3356,14 @@ def paper_add_plan(slug, ticker, book, max_weight, tranche, target, review_price
             raise click.ClickException(f"No {currency}→SEK rate to anchor {tkr}.")
         click.echo(f"  Anchoring review price at {review_price:,.2f} SEK")
 
+    from fundmgr import plan_source
+    before = plan_source.snapshot(store, tkr)
     addsignal.set_plan(
         store, tkr, book=book, max_weight_pct=max_weight, tranche_pct=tranche,
         target_price=target, review_price=review_price,
         proof_confirmed=True if confirm_proof else (False if drop_proof else None),
     )
+    plan_source.stamp(store, tkr, plan_source.YOU, before)
 
     row = next((r for r in addsignal.evaluate_all(store) if r["ticker"] == tkr), None)
     if row is None:

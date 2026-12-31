@@ -43,13 +43,16 @@ def _axis_dates(days: Sequence[date]) -> list[dict]:
 
 def line_chart(points: Sequence[tuple[str, float]], fmt: Callable[[float], str], *,
                label: str, value_label: str, percent_grid: bool = False,
-               lines: Sequence[tuple[str, float]] = ()) -> dict | None:
+               lines: Sequence[tuple[str, float]] = (), keep_lines: bool = False,
+               pad: float = 0.08) -> dict | None:
     """Positions for one series. None when there are fewer than two points.
 
     `percent_grid` draws labelled gridlines with a solid zero. `lines` are plan
     levels drawn dashed; one further than 60 % of the plotted range from the
     prices is returned in `off_chart` instead, because fitting it would flatten
-    the series into a line that says nothing.
+    the series into a line that says nothing. `keep_lines` draws them all anyway,
+    for the plan editor, where a line that is not there cannot be moved. `pad` is the
+    empty room above and below, as a share of the range.
     """
     if len(points) < 2:
         return None
@@ -60,7 +63,7 @@ def line_chart(points: Sequence[tuple[str, float]], fmt: Callable[[float], str],
 
     shown, off_chart = [], []
     for name, level in lines:
-        near = low - 0.6 * span <= level <= high + 0.6 * span
+        near = keep_lines or low - 0.6 * span <= level <= high + 0.6 * span
         (shown if near else off_chart).append((name, float(level)))
     if shown:
         low = min(low, *(level for _, level in shown))
@@ -76,8 +79,8 @@ def line_chart(points: Sequence[tuple[str, float]], fmt: Callable[[float], str],
             top = bottom + step
         grid = [bottom + i * step for i in range(round((top - bottom) / step) + 1)]
         low, high = bottom, top
-    pad = (high - low or 1.0) * 0.08
-    low, high = low - pad, high + pad
+    room = (high - low or 1.0) * pad
+    low, high = low - room, high + room
 
     first, width = days[0].toordinal(), max(days[-1].toordinal() - days[0].toordinal(), 1)
 
@@ -97,7 +100,9 @@ def line_chart(points: Sequence[tuple[str, float]], fmt: Callable[[float], str],
         "path": path,
         "area": f"{path} L{placed[-1][0]} 100 L{placed[0][0]} 100 Z",
         "grid": [{"y": y(g), "label": fmt(g), "zero": abs(g) < 1e-9} for g in grid],
-        "lines": [{"y": y(level), "label": f"{name} {fmt(level)}"} for name, level in shown],
+        "low": low, "high": high,
+        "lines": [{"y": y(level), "label": f"{name} {fmt(level)}", "name": name, "level": level}
+                  for name, level in shown],
         "off_chart": [f"{name} {fmt(level)}" for name, level in off_chart],
         "end": {"x": placed[-1][0], "y": placed[-1][1]},
         "axis": _axis_dates(days),

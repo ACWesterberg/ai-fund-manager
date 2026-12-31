@@ -4,14 +4,7 @@
 {% from "ui/_icons.html" import icon %}
 {% block app_class %}has-nav{% endblock %}
 
-{% block rail %}
-<nav class="rail" aria-label="Main">
-  <div class="rail-name">AI Fund Manager</div>
-  {% for key, label, path, icon_name in ui_nav %}
-  <a href="{{ ui_prefix }}{{ path }}"{% if key == active %} aria-current="page"{% endif %}>{{ icon(icon_name) }} {{ label }}{% if key == "today" and nav_count %} · {{ nav_count }}{% endif %}</a>
-  {% endfor %}
-</nav>
-{% endblock %}
+{% block rail %}{% include "ui/_rail.html" %}{% endblock %}
 
 {% block band %}
 <div class="band-main">

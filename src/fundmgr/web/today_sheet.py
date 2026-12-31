@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from fundmgr.web import today as t
 from fundmgr.web import ui_charts
@@ -20,6 +21,10 @@ _CLOSED_WORDS = {"Done": "Already closed", "Booked": "Already in the ledger"}
 def _action(action: str, label: str, variant: str = "soft", reason: bool = False) -> dict:
     """`reason` opens a line to say why, before the action is sent."""
     return {"action": action, "label": label, "variant": variant, "reason": reason}
+
+
+def holding_url(book_key: str, ticker: str, tail: str = "") -> str:
+    return f"/ui/holding/{quote(book_key, safe='')}/{quote(ticker, safe='')}{tail}"
 
 
 def _price_chart(book: t.Book, ticker: str, name: str,
@@ -199,6 +204,14 @@ def _account_sheet(item: t.Item, view: t.Today) -> dict:
     return out
 
 
+def _crossed(row: dict) -> str:
+    """Which of the plan's lines the price is past, as the editor names them."""
+    price, rules = row.get("price_native"), row["rules"]
+    if price and rules.get("price_above") and price >= rules["price_above"]:
+        return "target"
+    return "drop" if row.get("drawdown_hit") else "floor"
+
+
 def _line_sheet(item: t.Item, view: t.Today) -> dict:
     book, row, rules = item.book, item.data["row"], item.data["row"]["rules"]
     is_target = item.group == "target"
@@ -221,8 +234,12 @@ def _line_sheet(item: t.Item, view: t.Today) -> dict:
                     notes=[f"{t.pct(weight)} of {book.label}" if weight is not None else None,
                            *reasons]),
         "run": _plan_words(item.data["note"], view),
-        "buttons": [_action("decline", "Set aside", reason=True)],
-        "link": {"label": "Open the plan", "href": f"/accounts/{book.slug}"},
+        # Holding on past a line means moving the line, so this opens it for editing;
+        # the item goes by itself once the line no longer is crossed.
+        "buttons": [{"label": "Still holds", "variant": "soft",
+                     "href": holding_url(book.key, item.ticker, f"/plan?level={_crossed(row)}")},
+                    _action("decline", "Set aside", reason=True)],
+        "link": {"label": "Open the holding", "href": holding_url(book.key, item.ticker)},
     }
 
 
@@ -260,13 +277,13 @@ def _horizon_sheet(item: t.Item, view: t.Today) -> dict:
                     lines=_plan_levels(book, item.ticker)),
         "run": _plan_words(item.data["note"], view),
         "buttons": [_action("seen", "Looked at it")],
-        "link": {"label": "Open the plan", "href": f"/accounts/{book.slug}"},
+        "link": {"label": "Open the holding", "href": holding_url(book.key, item.ticker)},
     }
 
 
 def _plans_sheet(item: t.Item, view: t.Today) -> dict:
     return {"text": "No target, no max drop and no kill criteria: " + ", ".join(item.data["names"]),
-            "link": {"label": "Write their plans", "href": f"/accounts/{item.book.slug}"}}
+            "link": {"label": "Write their plans", "href": f"/ui/holdings?book={quote(item.book.key)}&show=noplan"}}
 
 
 def _report_sheet(item: t.Item, view: t.Today) -> dict:

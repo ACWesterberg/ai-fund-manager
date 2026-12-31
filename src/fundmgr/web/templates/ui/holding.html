@@ -1,0 +1,109 @@
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% from "ui/_chart.html" import line_chart %}
+{% from "ui/_item_sheet.html" import item_actions, run_card with context %}
+{% import "ui/_macros.html" as ui with context %}
+{% set edit_url = holding_url(h.book.key, h.ticker, "/plan") %}
+{% set foreign = h.currency != "SEK" %}
+
+{% block head %}{% if writing %}<meta http-equiv="refresh" content="20">{% endif %}{% endblock %}
+{% block band_title %}<span class="title-centre band-place">Portfolio · {{ h.book.label }}</span>{% endblock %}
+
+{% block content %}
+<div class="holding">
+  <div class="holding-main">
+    <header class="holding-head">
+      {{ ui.mono(h.ticker, h.name, "lg") }}
+      <div class="item-head-text">
+        <h1 class="sheet-title">{{ h.name }}</h1>
+        <p class="sub muted">{{ h.ticker }} · {{ h.book.label }} {{ ui.money_tag("real", inline=True) }}</p>
+      </div>
+      <div class="holding-price">
+        <div class="figure">{% if h.price %}{{ h.price|money(2) }}{% else %}–{% endif %} <span class="unit">{{ h.currency }}</span></div>
+        {% if h.stale %}<p class="sub warn-text">{{ h.price_from }}</p>
+        {% elif h.day_change is not none %}<p class="sub muted">{{ h.day_change|change }}{% if h.price_day == view.now.date() %} today{% else %} {{ h.price_day.strftime("%a") }}{% endif %}</p>{% endif %}
+      </div>
+    </header>
+
+    {% if elsewhere %}
+    <div class="holding-switch">
+      <p class="sub muted">Held in {{ elsewhere|length }} accounts</p>
+      <nav class="segmented" aria-label="Account">{% for b in elsewhere %}<a href="{{ holding_url(b.key, h.ticker) }}" aria-pressed="{{ 'true' if b.key == h.book.key else 'false' }}">{{ b.label }}</a>{% endfor %}</nav>
+    </div>
+    {% endif %}
+
+    <section class="holding-position" aria-labelledby="position-title">
+      <h2 class="heading" id="position-title">Your position</h2>
+      <div class="tiles">
+        <div class="tile"><span class="tile-value">{{ "{:,g}".format(h.shares) if h.shares != h.shares|int else "{:,.0f}".format(h.shares) }} share{{ "" if h.shares == 1 else "s" }}</span>
+          <span class="tile-sub">{% if h.value is not none %}{{ h.value|money }} SEK{% else %}no price yet{% endif %}</span></div>
+        <div class="tile light"><span class="tile-value">{{ h.gain_pct|change }}</span>
+          <span class="tile-sub">bought {{ h.book.avg_cost.get(h.ticker)|money(2) }}{{ " SEK" if foreign else "" }}</span></div>
+        <div class="tile light wide-only"><span class="tile-value">{% if h.weight is not none %}{{ "%.1f"|format(h.weight) }} %{% else %}–{% endif %}</span>
+          <span class="tile-sub">of {{ h.book.label }}</span></div>
+        {% if is_fund %}<div class="tile light"><span class="tile-value">Levels</span><span class="tile-sub">{{ plan.short }}</span></div>
+        {% else %}<a class="tile light" href="{{ edit_url }}"><span class="tile-value tile-icon">Plan {{ icon("pencil", 16) }}</span>
+          <span class="tile-sub">{{ plan.short if h.has_plan else "none yet" }}</span></a>{% endif %}
+      </div>
+      {% if not h.sector %}{{ ui.warn_box("Not classified", "· it won’t show in sector mixes until it is") }}{% endif %}
+    </section>
+
+    <section class="holding-chart" aria-labelledby="chart-title">
+      <div class="row-between"><h2 class="heading" id="chart-title">{{ ranges[since][1] }}</h2>
+        <form method="get" action="{{ holding_url(h.book.key, h.ticker) }}">
+          {% set options = [] %}{% for key in ranges %}{% set _ = options.append((key, key)) %}{% endfor %}
+          {{ ui.select("since", "Period", options, since) }}<noscript><button class="ctl" type="submit">Show</button></noscript>
+        </form></div>
+      {% if chart %}{{ line_chart(chart, "holding") }}
+      {% if chart.off_chart %}<p class="sub muted chart-note">Too far away to draw: {{ chart.off_chart|join(", ") }}</p>{% endif %}
+      {% else %}<p class="sub muted">The chart starts when there are two days of prices.</p>{% endif %}
+    </section>
+
+    {% if timeline %}
+    <section class="holding-history" aria-labelledby="history-title">
+      <h2 class="heading" id="history-title">What happened</h2>
+      <ol class="timeline">{% for e in timeline %}<li><span class="sub muted">{{ e.day }}</span><span><b>{{ e.title }}</b> <span class="muted">{{ e.sub }}</span></span></li>{% endfor %}</ol>
+    </section>
+    {% endif %}
+  </div>
+
+  <div class="holding-side">
+    {% if open_items %}
+    <section class="holding-owed stack" aria-labelledby="owed-title">
+      {% set first = open_items[0] %}{% set s = first.sheet %}
+      <h2 class="heading" id="owed-title">{{ "Owed" if first["item"].is_order else "Open" }}</h2>
+      {{ ui.insight(s.title, first.line) }}
+      {% if s.warn %}{{ ui.warn_box(s.warn.first, s.warn.rest) }}{% endif %}
+      {% if s.headlines %}<ul class="headlines">{% for line in s.headlines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+      {% if s.waiting %}<div class="card"><b class="row-title">{{ s.waiting.title }}</b><p class="muted">{{ s.waiting.text }}</p></div>{% endif %}
+      {% if s.order_text %}<div class="card item-card"><h3 class="row-title">The order</h3><p class="selectable">{{ s.order_text }}</p>
+        {% if s.order_note %}<p class="sub muted">{{ s.order_note }}</p>{% endif %}</div>{% endif %}
+      {{ item_actions(s, here, link=False) }}
+      {{ run_card(s) }}
+      {% for other in open_items[1:] %}{{ ui.link(other.sheet.title ~ (" · " ~ other["item"].age if other["item"].age else ""), today_url(view, other["item"].id)) }}{% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="holding-plan stack" aria-labelledby="plan-title">
+      <h2 class="heading" id="plan-title">{{ "Levels" if is_fund else "Plan" }}</h2>
+      {% if writing %}<div class="card"><b class="row-title">The AI is writing the plan</b><p class="muted">It takes a minute or two. This page updates by itself.</p></div>
+      {% elif not h.has_plan and not is_fund %}
+      {% call ui.empty("No plan yet", "Without a target and a floor the app can’t tell you when to act.") %}
+      <div class="action-row empty-action">
+        <form method="post" action="{{ holding_url(h.book.key, h.ticker, '/write-plan') }}"><button class="btn dark block" type="submit">Let the AI write it</button></form>
+        <a class="btn soft" href="{{ edit_url }}">Write my own</a>
+      </div>
+      {% endcall %}
+      {% endif %}
+      {% if plan.rows %}<dl class="card facts plan-rows">{% for r in plan.rows %}<div><dt>{{ r.name }}</dt><dd>{{ r.value }}{% if r.note %} <span class="muted">{{ r.note }}</span>{% endif %}</dd></div>{% endfor %}</dl>
+      {% elif is_fund %}<p class="sub muted">No stop or target is set on this holding.</p>{% endif %}
+      {% if h.has_plan or plan.rows %}<p class="sub muted">{{ plan.long }}</p>{% endif %}
+      {% if plan.advice %}<div class="card item-card"><h3 class="row-title">{{ plan.advice.title }}</h3>
+        {% if plan.advice.text %}<blockquote>{{ plan.advice.text }}</blockquote>{% endif %}<p class="sub muted">{{ plan.advice.by }}</p></div>{% endif %}
+      {% for text in plan.texts %}<details class="card plan-text"{% if loop.first %} open{% endif %}><summary class="row-title">{{ text.title }}</summary>
+        <p class="plan-words">{{ text.text }}</p>{% if text.by %}<p class="sub muted">{{ text.by }}</p>{% endif %}</details>{% endfor %}
+      {% if h.has_plan and not is_fund %}<a class="btn dark block" href="{{ edit_url }}">Edit plan</a>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

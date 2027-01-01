@@ -1,0 +1,19 @@
+{# What a new member will meet first. A drawing of it: nothing here opens. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% block band_extra %}
+<section class="band-extra book-band" aria-label="Setup"><h2 class="verdict">Two things to set up</h2>
+  <div class="tiles"><div class="tile"><span class="tile-label">Their AI fund</span><span class="tile-value">100,000</span><span class="tile-sub">paper · not real money</span></div>
+    <div class="tile"><span class="tile-label">Set up</span><span class="tile-value">0 of 2</span><span class="tile-sub">about 5 minutes</span></div></div></section>
+{% endblock %}
+{% block content %}
+<div class="narrow stack">
+  {{ ui.warn_box("A preview.", "This is how the app will greet a new member. The buttons do nothing yet.") }}
+  <section class="setup-step"><i>1</i><div class="stack"><h2 class="heading">Add your holdings</h2><p class="sub muted">Pick where they come from. You can add more later</p>
+    <div class="card lab-rows">{% for name, title, sub in (("sync", "Montrose", "sync your accounts"), ("document", "A file", "CSV export"), ("camera", "A screenshot", "of any broker"), ("pencil", "By hand", "one at a time")) %}
+      <div class="more-row"><span class="failure-icon calm">{{ icon(name) }}</span><span class="order-text"><b>{{ title }}</b><span class="sub">{{ sub }}</span></span></div>{% endfor %}</div></div></section>
+  <section class="setup-step later"><i>2</i><div><h2 class="heading">Let the AI write the plans</h2><p class="sub">After step 1. Any plan can be edited by hand</p></div></section>
+  <div class="card dashed">{{ ui.money_tag("paper") }}<p class="muted">A member’s AI fund starts on paper. Moving it to real money is their call and asks for their password.</p></div>
+</div>
+{% endblock %}

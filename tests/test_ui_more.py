@@ -102,7 +102,7 @@ def test_more_lists_every_page_and_each_one_opens(home: SimpleNamespace) -> None
     html = page("/ui/more")
     links = re.findall(r'class="more-row" href="([^"]+)"', html)
     assert links == ["/ui/trades", "/ui/universe", "/ui/prompt", "/ui/archive", "/ui/ask/history",
-                     "/ui/accounts/add", "/ui/settings"]
+                     "/ui/accounts/add", "/ui/people", "/ui/settings"]
     for url in links:
         page(url)
     assert "1 fill" in words(html) and "1 name" in words(html) and "guidance off" in words(html)
@@ -202,13 +202,13 @@ def test_a_missing_mandate_is_said(home: SimpleNamespace) -> None:
 
 # ── The archive ───────────────────────────────────────────────────────────────
 
-def test_the_archive_opens_old_books_on_their_old_pages() -> None:
+def test_the_archive_opens_old_books_on_their_own_page() -> None:
     assert "Nothing archived" in page("/ui/archive")
     slug, _log = paper.create_portfolio("Paper picks", 100_000, "AAPL 50%")
     _meta, store = paper.open_portfolio(slug)
     store.upsert_nav(NavPoint(date="2026-10-02", portfolio_nav_sek=104_000, benchmark_value=100.0, cash_sek=50_000))
     html = page("/ui/archive")
-    assert f'href="/paper/{slug}"' in html and "Paper picks" in html and "never count in totals" in html
+    assert f'href="/ui/book/{slug}"' in html and "Paper picks" in html and "never count in totals" in html
 
 
 # ── One account at a time ─────────────────────────────────────────────────────

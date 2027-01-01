@@ -1,0 +1,45 @@
+{# One run: what it wanted, what the rules allowed, and what came of it. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% block band_extra %}
+<section class="band-extra book-band" aria-label="Outcome">
+  <p class="sub muted">{{ page.book.label }} · {{ when(run.at) }}{% if run.asked > 1 %} · asked {{ run.asked }} times{% endif %}</p>
+  <h2 class="verdict">{{ run.headline }}</h2>
+  {% if run.cut %}{{ ui.bars_legend() }}{% endif %}
+</section>
+{% endblock %}
+{% block content %}
+<div class="book-page">
+  {% if run.answered < run.asked %}{{ ui.warn_box(run.answered ~ " of " ~ run.asked ~ " answers came back.", "A trade still needed more than half of all " ~ run.asked ~ ".") }}{% endif %}
+  {% if run.trades %}
+  <div class="run-cards">
+    {% for r in run.trades %}
+    <article class="card run-card">
+      <div class="run-head">{{ ui.mono(r.ticker, r.name) }}<span class="order-text"><b>{{ r.title }}</b><span class="sub">{{ r.words }}</span></span>
+        <span class="run-state">{{ r.state }}{% if r.agreed is not none and run.asked > 1 %}{{ ui.beads(r.agreed, run.asked, "answers") }}{% endif %}</span></div>
+      {% if r.wanted_width %}<div class="bar-track" aria-hidden="true"><span class="wanted" style="width:{{ r.wanted_width }}%"></span><span class="allowed" style="width:{{ r.allowed_width }}%"></span></div>{% endif %}
+      <p class="sub muted">{{ r.line }}{% if r.agreed is not none and run.asked > 1 %} · {{ r.agreed }} of {{ run.asked }} agreed{% endif %}{% if r.confidence is not none %} · confidence {{ "%.0f"|format(100 * r.confidence) }} %{% endif %}</p>
+      {% if r.thesis %}<details><summary class="sub"><b>Why</b> {{ icon("chevron-down", 16) }}</summary><p>{{ r.thesis }}</p>{% if r.kill %}<p class="sub"><b>Kill criterion</b> {{ r.kill }}</p>{% endif %}</details>{% endif %}
+      {% if r.href %}{{ ui.link("Open it in Today" if "item=" in r.href else "Open the holding", r.href) }}{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">{{ "It looked at every holding and kept them as they are." if run.kept else "It stored no decisions." }}</p>{% endif %}
+
+  {% if run.kept %}
+  <section aria-labelledby="kept"><h2 class="heading" id="kept">Kept as they are</h2>
+    <div class="card lab-rows">{% for r in run.kept %}
+      <details class="lab-holding"><summary class="holding-row">{{ ui.mono(r.ticker, r.name, "sm") }}<span class="order-text"><b>{{ r.name }}</b><span class="sub muted">{% if r.confidence is not none %}confidence {{ "%.0f"|format(100 * r.confidence) }} %{% else %}hold{% endif %}</span></span><b class="holding-value">{% if r.target is not none %}{{ "%g"|format(r.target) }} %{% endif %}</b>{{ icon("chevron-down", 16) }}</summary>
+        <div class="stack lab-why"><p>{{ r.thesis or "It gave no reason." }}</p>{% if r.kill %}<p class="sub"><b>Kill criterion</b> {{ r.kill }}</p>{% endif %}</div></details>{% endfor %}
+    </div></section>
+  {% endif %}
+  {% if run.summary %}{{ ui.insight("How it saw the market" if run.by_rules else "In short", run.summary) }}{% endif %}
+  {% if run.notes %}<details class="card plan-text"><summary class="row-title">Its own notes</summary><p class="plan-words">{{ run.notes }}</p></details>{% endif %}
+  <nav class="run-steps" aria-label="Other runs">
+    {% if run.older %}<a class="link" href="{{ run_url(page.book.key, run.older) }}">{{ icon("back", 16) }} The run before</a>{% else %}<span></span>{% endif %}
+    {% if run.newer %}{{ ui.link("The run after", run_url(page.book.key, run.newer)) }}{% endif %}
+  </nav>
+  {% if page.kind == "fund" %}{{ ui.link("The mandate and guidance", ui_prefix ~ "/prompt") }}{% endif %}
+</div>
+{% endblock %}

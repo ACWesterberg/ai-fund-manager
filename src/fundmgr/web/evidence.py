@@ -84,6 +84,11 @@ def index_name(cfg: Any) -> str:
     return str(getattr(cfg, "benchmark", "") or "").lstrip("^") or "Index"
 
 
+def rules_slug() -> str:
+    from fundmgr.engine import rules_book
+    return rules_book.slug()
+
+
 def baseline_book() -> tuple[dict, Any] | None:
     from fundmgr import paper
     from fundmgr.engine import rules_book

@@ -262,7 +262,8 @@ def _broker_sheet(item: t.Item, view: t.Today) -> dict:
 
 
 def _failure_sheet(item: t.Item, view: t.Today) -> dict:
-    return {"text": "This can’t be dismissed. It goes away by itself on the first run that works.",
+    link = {"link": {"label": "What happens now", "href": "/ui/run/missing"}} if item.id == "fail-run" else {}
+    return {**link, "text": "This can’t be dismissed. It goes away by itself on the first run that works.",
             "facts": [("Last good Montrose read", t.when_text(view.last_sync, view.now))]
             if view.last_sync else []}
 

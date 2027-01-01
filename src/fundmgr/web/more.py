@@ -340,8 +340,14 @@ def _old(name: str, kind: str, pill: str, href: str, store: Any, capital: float)
                if navs and capital else None)
 
 
+def montrose_name(book: t.Book) -> str:
+    """The Montrose account this book is kept in step with, or ""."""
+    from fundmgr import accounts
+    return book.store.get_meta(accounts.MONTROSE_KEY) or ""
+
+
 def archive() -> list[Old]:
-    """Paper books, old sleeves and the paused simulations, opening their old pages.
+    """Paper books, old sleeves and the paused simulations.
 
     The rules-only baseline is left out: it is running, and has its page on Evidence.
     """
@@ -350,17 +356,18 @@ def archive() -> list[Old]:
     from fundmgr.engine import rules_book
     from fundmgr.state.store import Store
     out = []
-    for kind, path in ((PAPER, "paper"), ("live", "live")):
+    from fundmgr.web import book
+    for kind in (PAPER, "live"):
         for meta in paper.list_portfolios(kind=kind):
             if meta["slug"] != rules_book.slug():
                 _meta, store = paper.open_portfolio(meta["slug"])
-                out.append(_old(meta["name"], kind, "archived", f"/{path}/{meta['slug']}", store,
+                out.append(_old(meta["name"], kind, "archived", book.url(meta["slug"]), store,
                                 meta["capital_sek"]))
-    for filename, href, name in SIMS:
+    for filename, _old_page, name in SIMS:
         try:
             cfg = load_config(CONFIG_DIR / filename)
             if cfg.db_path.exists():  # opening a Store would create it
-                out.append(_old(name, "simulation", "paused" if cfg.paused else "archived", href,
+                out.append(_old(name, "simulation", "paused" if cfg.paused else "archived", book.url(book.sim_key(filename)),
                                 Store(cfg.db_path), cfg.capital_sek))
         except Exception:
             continue  # a profile that no longer loads has no page to open either

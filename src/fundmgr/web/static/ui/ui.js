@@ -475,3 +475,24 @@
     });
   }
 })();
+
+// Record a fill: the total follows what is typed. The server works it out again on save.
+(function () {
+  "use strict";
+  var form = document.querySelector("[data-fill-form]");
+  if (!form) return;
+  var out = form.querySelector("[data-fill-total]");
+  function number(name) {
+    var text = form.elements[name].value.replace(/[\s\u00a0]/g, "");
+    if (text.indexOf(".") < 0) text = text.replace(",", ".");
+    return text === "" ? 0 : Number(text);
+  }
+  function draw() {
+    var shares = number("shares"), price = number("price"), fee = number("fee");
+    var total = shares * price + (form.elements.side.value === "sell" ? -fee : fee);
+    out.textContent = shares > 0 && price > 0 && isFinite(total)
+      ? total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " SEK" : "–";
+  }
+  form.addEventListener("input", draw);
+  draw();
+})();

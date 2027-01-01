@@ -47,13 +47,14 @@
       {{ error(draft.errors.account, "account-error") }}
     </fieldset>
     {% else %}
-    <section class="stack"><h2 class="heading">What was read</h2>
+    <section class="stack"><h2 class="heading">{{ "Your holdings" if draft.source == "hand" else "What was read" }}</h2>
+      {% if draft.source == "hand" %}<p class="sub muted">Leave lines you don’t need empty. The ticker is Yahoo’s, for example VOLV-B.ST.</p>{% endif %}
       {% for w in draft.warnings %}<p class="sub warn-line">{{ w }}</p>{% endfor %}
       {{ error(draft.errors.rows, "rows-error") }}
       {% set labels = {"name": "Name", "ticker": "Ticker (Yahoo)", "shares": "Shares", "cost": "Average cost, SEK"} %}
       {% for row in draft.rows %}{% set i = loop.index0 %}
       <fieldset class="card read-row"><legend class="sr-only">Row {{ loop.index }}</legend>
-        <label class="read-keep"><input type="checkbox" name="r{{ i }}_keep"{% if row.keep %} checked{% endif %}> Add this one</label>
+        {% if draft.source != "hand" %}<label class="read-keep"><input type="checkbox" name="r{{ i }}_keep"{% if row.keep %} checked{% endif %}> Add this one</label>{% endif %}
         <input type="hidden" name="r{{ i }}_isin" value="{{ row.isin }}">
         <div class="read-fields">{% for f in ("name", "ticker", "shares", "cost") %}
           <label class="field-label">{{ labels[f] }}<input class="field" name="r{{ i }}_{{ f }}" value="{{ row[f] }}" autocomplete="off"{% if f in ("shares", "cost") %} inputmode="decimal"{% endif %}></label>{% endfor %}</div>

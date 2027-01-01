@@ -1,0 +1,91 @@
+{# One book in depth: how it has done, what it holds, and what was decided in it. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% from "ui/_chart.html" import compare_chart %}
+{% import "ui/_macros.html" as ui with context %}
+{% set here_url = book_url(book.key) %}
+{% macro run_row(r) %}
+<a class="more-row" href="{{ run_url(book.key, r.id) }}"><span class="order-text"><b>{{ r.kind }} · {{ when(r.at) }}</b><span class="sub">{{ r.line }}</span></span>{{ icon("chevron-right") }}</a>
+{% endmacro %}
+{% macro unlinked(h) %}
+<div class="holding-row">{{ ui.mono(h.ticker, h.name, "sm") }}<span class="order-text"><b>{{ h.name }}</b><span class="sub muted">{% if h.weight is not none %}{{ "%.1f"|format(h.weight) }} %{% else %}no price{% endif %}{% if h.gain_pct is not none %} · {{ h.gain_pct|change }}{% endif %}</span></span><b class="holding-value">{{ h.value|money }}</b></div>
+{% endmacro %}
+
+{% block band_extra %}
+<section class="band-extra book-band" aria-label="Value">
+  <p class="row sub muted">{{ ui.money_tag("real" if page.real else "paper", inline=True) }}{% if page.archived %} <span class="tag outline inline">{{ page.archived }}</span>{% endif %} {{ page.whose }}{% if record.start %} since {{ record.start|date }}{% if record.start.year != record.end.year %} {{ record.start.year }}{% endif %}{% endif %}</p>
+  <div class="figure-xl">{% if book.nav is not none %}{{ book.nav|money }} <span class="unit">SEK</span>{% else %}no value yet{% endif %}</div>
+  {% if record.change is not none %}<p class="sub muted">{{ record.change|change }} since the start, deposits taken out · valued {{ record.end|day }}</p>{% endif %}
+</section>
+{% endblock %}
+
+{% block content %}
+<div class="narrow book-page">
+  {% if missing %}<a class="warn-box" href="{{ ui_prefix }}/run/missing"><b>{{ missing.title }}.</b> See what happens now</a>{% endif %}
+  {% if job and job.status == "running" %}<a class="warn-box" href="{{ here_url }}/review/job"><b>{{ "Looking for ideas" if job.ideas else "A review is running" }}.</b> Started {{ when(job.started) }}</a>
+  {% elif job and job.status == "error" %}<a class="warn-box" href="{{ here_url }}/review/job"><b>The last review failed.</b> See why</a>{% endif %}
+
+  <section aria-labelledby="growth">
+    <div class="row-between"><h2 class="heading" id="growth">Against the index</h2>
+      <form method="get" action="{{ here_url }}">{% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}{% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
+        {% set options = [] %}{% for p in periods %}{% set _ = options.append((p, "Since start" if p == "All" else p)) %}{% endfor %}
+        {{ ui.select("since", "Period", options, since) }}<noscript><button class="ctl" type="submit">Show</button></noscript></form></div>
+    {% if record.chart %}{{ compare_chart(record.chart, "book") }}
+    {% if record.line %}<p class="sub muted chart-note">{{ record.line }}</p>{% endif %}
+    {% else %}<p class="sub muted">The chart starts when the book has been valued on two days in this period.</p>{% endif %}
+    {% if page.kind == "fund" %}{{ ui.link("Against its rules alone", ui_prefix ~ "/evidence") }}{% endif %}
+  </section>
+
+  <div class="tile-grid">
+    <div class="tile light"><span class="tile-sub">Worst drop</span><span class="tile-value">{% if record.worst is not none %}{{ "−" if record.worst < -0.05 else "" }}{{ "%.1f"|format(record.worst|abs) }} %{% else %}–{% endif %}</span></div>
+    <div class="tile light"><span class="tile-sub">{{ "Runs since start" if page.kind in ("fund", "simulation") else "Trades since start" }}</span><span class="tile-value">{{ every if page.kind in ("fund", "simulation") else trade_count }}</span></div>
+  </div>
+
+  {% if tab != "runs" and runs %}<div class="card lab-rows"><a class="more-row" href="{{ run_url(book.key, runs[0].id) }}"><span class="order-text"><b>Latest run · {{ when(runs[0].at) }}</b><span class="sub">{{ runs[0].kind }} · {{ runs[0].line }}</span></span>{{ icon("chevron-right") }}</a></div>{% endif %}
+
+  {% if not page.archived %}
+  <div class="action-row">
+    {% if page.kind == "account" %}{{ ui.button("Run a review", "dark", href=here_url ~ "/review", tall=True) }}{% endif %}
+    {{ ui.button("Record a fill", "soft", href=here_url ~ "/fill", tall=True) }}
+  </div>
+  {% endif %}
+
+  <nav class="tabs" aria-label="In this book">{% for key, label in tabs %}<a href="{{ here_url }}{{ "?tab=" ~ key if key else "" }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+
+  {% if tab == "runs" %}
+  <section class="book-runs" aria-label="Runs">
+    {% if runs %}<div class="card lab-rows">{% for r in runs %}{{ run_row(r) }}{% endfor %}</div>
+    {% if every > runs|length %}<p class="sub muted">The {{ runs|length }} latest of {{ every }}</p>{% endif %}
+    {% else %}{{ ui.empty("No runs yet", "Each weekly run, plan and review is listed here with what it wanted and what the rules allowed.") }}{% endif %}
+  </section>
+  {% elif tab == "trades" %}
+  {% for d in days %}
+  <section><h2 class="day-label muted">{{ d.label }}</h2><div class="card lab-rows">
+    {% for x in d.rows %}<div class="more-row">{{ ui.mono(x.ticker, x.name) }}<span class="order-text"><b>{{ x.title }}</b><span class="sub">{{ x.sub }}</span></span><span class="more-amount">{{ x.amount }}</span></div>{% endfor %}
+  </div></section>
+  {% else %}{{ ui.empty("No trades yet", "They appear when a fill is booked or the account is synced.") }}{% endfor %}
+  {% if not page.archived and trade_count > 40 %}{{ ui.link("All " ~ trade_count ~ " trades", ui_prefix ~ "/trades?book=" ~ book.key|urlencode) }}{% endif %}
+  {% elif tab == "ideas" %}
+  <section class="stack" aria-label="Ideas for new money">
+    <form class="card stack" method="get" action="{{ here_url }}/review">{% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
+      <label class="field-label" for="f-ideas">New money to place, SEK</label>
+      <input class="field" id="f-ideas" name="ideas" inputmode="numeric" autocomplete="off" placeholder="20,000" required>
+      <button class="btn dark block" type="submit">Look for ideas</button>
+      <p class="sub muted">Stocks you don’t hold in this account. Suggestions, not orders.</p></form>
+    {% for i in ideas %}
+    <article class="card run-card"><div class="run-head">{{ ui.mono(i.ticker, i.name) }}<span class="order-text"><b>{{ i.name }}</b><span class="sub">{{ i.ticker }}{% if i.shares %} · {{ "%g"|format(i.shares) }} shares{% endif %}{% if i.weight %} · {{ "%g"|format(i.weight) }} % of the account{% endif %}</span></span><span class="sub muted">{{ i.day|date }}</span></div>
+      <p>{{ i.thesis }}</p>{% if i.kill %}<p class="sub"><b>Kill criterion</b> {{ i.kill }}</p>{% endif %}
+      <p class="sub muted">{% if i.confidence is not none %}confidence {{ "%.0f"|format(100 * i.confidence) }} % · {% endif %}kept until {{ i.until|date }}. Its plan is added if you buy it</p></article>
+    {% else %}{{ ui.empty("No ideas on file", "Write how much new money you have, and the AI suggests up to five stocks for it.") }}{% endfor %}
+  </section>
+  {% else %}
+  <section class="stack" aria-label="Holdings">
+    {% if rows %}<div class="card book-card"><div class="holding-rows">{% for h in rows %}{{ unlinked(h) if page.archived else ui.holding_row(h, old_day) }}{% endfor %}</div></div>
+    {% else %}<p class="muted">Nothing held. The whole value is cash.</p>{% endif %}
+    <p class="sub muted">Cash {{ cash|money }} SEK{% if old_day %} · prices from {{ old_day|day }}{% endif %}</p>
+  </section>
+  {% endif %}
+  {% if page.kind in ("fund",) %}{{ ui.link("Its mandate and guidance", ui_prefix ~ "/prompt") }}{% endif %}
+  {% if page.old_href %}<a class="link" href="{{ page.old_href }}">Open its old page {{ icon("chevron-right", 16) }}</a>{% endif %}
+</div>
+{% endblock %}

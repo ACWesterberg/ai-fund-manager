@@ -1,0 +1,28 @@
+{# A trade booked by hand. Works without JavaScript; ui.js only keeps the total up to date. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% macro box(name, label, mode="decimal", type="text", placeholder="") %}
+<div><label class="field-label" for="f-{{ name }}">{{ label }}</label>
+  <input class="field" id="f-{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ draft[name] }}"{% if type == "text" %} inputmode="{{ mode }}"{% else %} max="{{ today }}"{% endif %} autocomplete="off" placeholder="{{ placeholder }}"{% if draft.errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+  {% if draft.errors[name] %}<p class="field-error" id="{{ name }}-error">{{ icon("warn", 16) }} {{ draft.errors[name] }}</p>{% endif %}</div>
+{% endmacro %}
+{% block content %}
+<form class="narrow stack" method="post" action="{{ book_url(book.key, '/fill') }}" data-fill-form>
+  <p class="row"><b>{{ book.label }}</b> {{ ui.money_tag("real", inline=True) }}</p>
+  {% if synced %}{{ ui.warn_box("Montrose books this account’s trades by itself.", "Record one here only when the sync has missed it. A later sync goes by what Montrose shows.") }}{% endif %}
+  {% if draft.problem %}<div role="alert">{{ ui.warn_box("Not saved.", draft.problem) }}</div>{% endif %}
+  <div><label class="field-label" for="f-ticker">Stock</label>
+    <input class="field" id="f-ticker" name="ticker" value="{{ draft.ticker }}" list="held" autocomplete="off" autocapitalize="characters" placeholder="VOLV-B.ST"{% if draft.errors.ticker %} aria-invalid="true" aria-describedby="ticker-error"{% endif %}>
+    <datalist id="held">{% for ticker, name in held %}<option value="{{ ticker }}">{{ name }}</option>{% endfor %}</datalist>
+    {% if draft.errors.ticker %}<p class="field-error" id="ticker-error">{{ icon("warn", 16) }} {{ draft.errors.ticker }}</p>{% endif %}</div>
+  <fieldset class="side-pick"><legend class="visually-hidden">Side</legend>
+    {% for value, label in (("buy", "Buy"), ("sell", "Sell")) %}<label><input type="radio" name="side" value="{{ value }}"{% if draft.side == value %} checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset>
+  <div class="field-pair">{{ box("shares", "Shares") }}{{ box("price", "Price of one, SEK") }}{{ box("fee", "Fee, SEK", placeholder="0") }}{{ box("day", "Filled", type="date") }}</div>
+  <div class="card row-between"><span class="muted">Total</span><b data-fill-total aria-live="polite">{% if draft.total is not none %}{{ draft.total|money(2) }} SEK{% else %}–{% endif %}</b></div>
+  {% if draft.confirm %}<div role="alert">{{ ui.warn_box("Look at this again.", draft.confirm) }}</div>
+  <label class="choice check"><input type="checkbox" name="sure" value="yes" required><span class="order-text"><b>It is right, save it</b></span></label>{% endif %}
+  <div class="action-row lab-steps"><button class="btn dark tall" type="submit">Save fill</button>{{ ui.button("Cancel", "soft", href=book_url(book.key), tall=True) }}</div>
+  <p class="sub muted lab-foot">Bookkeeping only: no order is placed, and you can undo it</p>
+</form>
+{% endblock %}

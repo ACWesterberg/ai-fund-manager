@@ -29,7 +29,7 @@
   {% for c in cards %}
   <section class="card book-card" aria-labelledby="book-{{ loop.index }}">
     <div class="row-between">
-      <h2 class="row-title" id="book-{{ loop.index }}">{{ c.book.label }} {{ ui.money_tag("real", inline=True) }}</h2>
+      <h2 class="row-title" id="book-{{ loop.index }}"><a class="book-link" href="{{ ui_prefix }}/book/{{ c.book.key|urlencode }}">{{ c.book.label }} {{ icon("chevron-right", 16) }}</a> {{ ui.money_tag("real", inline=True) }}</h2>
       <b class="book-value">{% if c.value is not none %}{{ c.value|money }}{% else %}no value yet{% endif %}</b>
     </div>
     <p class="sub muted">{{ c.line }}</p>

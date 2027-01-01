@@ -1,0 +1,20 @@
+{# Members and invites as designed. The app has one login, so nothing here is connected. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  {{ ui.warn_box("Not connected yet.", "The app has one login, yours. Members need their own logins and their own separate data first.") }}
+  <section class="stack"><h2 class="heading">Members</h2>
+    <div class="card lab-rows"><div class="more-row"><span class="failure-icon calm">{{ icon("people") }}</span><span class="order-text"><b>You</b><span class="sub">owner</span></span></div></div></section>
+  <section class="stack"><h2 class="heading">Invite someone</h2>
+    <label class="field-label" for="f-who">Who it is for</label>
+    <input class="field" id="f-who" placeholder="Name" disabled>
+    <button class="btn dark block tall" type="button" disabled>Make an invite link</button>
+    <p class="sub muted">A link will work once and for 7 days. Making one will ask for your password.</p></section>
+  <section class="stack"><h2 class="heading">Invites</h2>{{ ui.empty("No invites", "Links you have made will be listed here, and you can withdraw one that is not used.") }}</section>
+  <section class="stack"><h2 class="heading">What a member sees</h2>
+    <p class="muted">Only their own money. You never see each other’s accounts, plans or questions.</p>
+    {{ ui.link("See a member’s first day", ui_prefix ~ "/people/first-day") }}</section>
+</div>
+{% endblock %}

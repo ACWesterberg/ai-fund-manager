@@ -17,7 +17,7 @@
     {% for g in guidance.history %}{{ guide(g, "Earlier guidance") }}{% endfor %}
   </section>
   {% if mandate %}
-  <section class="stack"><h2 class="heading">Mandate</h2>
+  <section class="stack"><div class="section-head"><h2 class="heading">Mandate</h2>{{ ui.link("Edit", ui_prefix ~ "/prompt/edit") }}</div>
     <p class="sub muted">{{ mandate.title }}</p>
     {% if mandate.intro|striptags|trim %}<div class="card prose">{{ mandate.intro }}</div>{% endif %}
     {% if mandate.kill %}

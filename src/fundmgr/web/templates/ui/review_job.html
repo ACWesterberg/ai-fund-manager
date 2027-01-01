@@ -1,0 +1,18 @@
+{# A review while it runs, or how it failed. It reports no steps, so none are drawn. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block head %}{% if job.status == "running" %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block content %}
+<div class="narrow stack">
+{% if job.status == "running" %}
+  <div><h2 class="verdict">{{ "Looking for ideas" if job.ideas else "Reviewing " ~ book.label }}</h2>
+    <p class="muted" role="status">Started {{ started }} · {{ job.minutes }} min so far{% if job.runs > 1 %} · asking {{ job.runs }} times{% endif %}</p></div>
+  <div class="card stack"><b class="row-title">You can leave this page</b><p class="muted">It keeps running, and the result is on the account’s page when it is done. It can’t be stopped halfway.</p></div>
+  {{ ui.button("Leave", "dark", href=book_url(book.key), block=True, tall=True) }}
+{% else %}
+  <div><h2 class="verdict">It failed</h2><p class="muted">Started {{ started }} · nothing was stored</p></div>
+  {{ ui.warn_box("Why:", job.error or "It gave no reason.") }}
+  <div class="action-row">{{ ui.button("Try again", "dark", href=book_url(book.key, "/review"), tall=True) }}{{ ui.button("Back to the account", "soft", href=book_url(book.key), tall=True) }}</div>
+{% endif %}
+</div>
+{% endblock %}

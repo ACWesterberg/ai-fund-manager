@@ -859,3 +859,35 @@ fieldset.stack { padding: 0; border: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .floating-nav a, .btn, .ctl, .order-button { transition: background-color .12s, color .12s; }
 }
+
+/* ── Books, runs, recording a fill, and the pages not connected yet ───────── */
+.book-link { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: inherit; text-decoration: none; }
+.book-link:hover { text-decoration: underline; }
+.book-band { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--space-1); }
+.run-card summary { gap: 4px; list-style: none; }
+.run-card summary::-webkit-details-marker { display: none; }
+.run-card details[open] > summary .icon { transform: rotate(180deg); }
+.book-page { display: flex; flex-direction: column; gap: var(--space-4); }
+.book-page > *, .run-cards > * { min-width: 0; }
+.book-runs { display: flex; flex-direction: column; gap: var(--space-2); }
+.run-cards { display: grid; gap: 10px; }
+.run-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); }
+.run-head { display: flex; align-items: center; gap: var(--space-3); }
+.run-head .order-text { flex: 1; }
+.run-state { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-weight: 600; }
+.run-card .bar-track { margin-top: 0; }
+.run-card details > summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; }
+.run-steps { display: flex; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; align-items: start; }
+.side-pick { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: var(--radius-control); background: var(--soft); border: 0; }
+.side-pick label { position: relative; display: flex; align-items: center; justify-content: center; min-height: var(--touch-target); border-radius: var(--radius-control); font-weight: 600; cursor: pointer; }
+.side-pick input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.side-pick label:has(input:checked) { background: var(--tile); color: var(--on-tile); }
+.side-pick label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mandate-text { min-height: 420px; font-size: 14px; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.setup-step { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-3); }
+.setup-step > i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--tile); color: var(--on-tile); font-style: normal; font-weight: 600; }
+.setup-step.later { color: var(--ink-muted); }
+.setup-step.later > i { background: var(--soft); color: var(--ink-muted); }
+@media (min-width: 900px) { .run-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

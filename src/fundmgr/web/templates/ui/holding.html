@@ -59,6 +59,8 @@
       {% else %}<p class="sub muted">The chart starts when there are two days of prices.</p>{% endif %}
     </section>
 
+    <p class="holding-fill">{{ ui.link("Record a fill", ui_prefix ~ "/book/" ~ h.book.key|urlencode ~ "/fill?ticker=" ~ h.ticker|urlencode) }}</p>
+
     {% if timeline %}
     <section class="holding-history" aria-labelledby="history-title">
       <h2 class="heading" id="history-title">What happened</h2>

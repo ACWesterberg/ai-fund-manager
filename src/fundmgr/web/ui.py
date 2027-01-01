@@ -7,8 +7,10 @@ plan editor (`web/plan_editor.py`), Evidence (`web/evidence.py`) with its
 experiments, the rules-only baseline and the learnings, and the Lab (`web/lab.py`),
 which starts its generations through the old page's job slot (`web/whatif.py`). More
 (`web/more.py`) leads to the trades, the universe, the prompt, the archive, adding an
-account (`web/add_account.py`) and settings. Ask (`web/ask.py`) answers questions about
-whatever is on the screen. `/ui/kit` shows every component on the real tokens. See
+account (`web/add_account.py`) and settings. Each book has a page with its runs
+(`web/book.py`), where a fill is recorded (`web/record_fill.py`) and a review started
+(`web/review.py`). Ask (`web/ask.py`) answers questions about whatever is on the screen.
+Members and editing the mandate are drawn but not connected, and say so. `/ui/kit` shows every component on the real tokens. See
 `redesign/` for the design it is built from.
 """
 from __future__ import annotations
@@ -28,7 +30,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
-from fundmgr.web import add_account, ask, auth, evidence, holding, lab, more, plan_editor, portfolio, today_actions, today_sheet
+from fundmgr.web import add_account, ask, auth, evidence, holding, lab, more, plan_editor, portfolio
+from fundmgr.web import record_fill, review, today_actions, today_sheet
+from fundmgr.web import book as book_view
 from fundmgr.web import paper as paper_web
 from fundmgr.web import today as today_view
 from fundmgr.web import whatif as lab_jobs
@@ -224,6 +228,11 @@ def item_action(item_id: str, action: str, reason: str = Form(""), period: str =
                 account: str = Form(""), back: str = Form("")) -> RedirectResponse:
     if action != "undo" and action not in today_actions.ACTIONS:
         raise HTTPException(status_code=404)
+    if item_id.startswith(record_fill.UNDO):
+        if action != "undo":
+            raise HTTPException(status_code=404)
+        key = item_id.removeprefix(record_fill.UNDO).rpartition(":")[0]
+        return _go(f"{book_view.url(key)}?done={_say(record_fill.undo(today_view.build(), item_id))}")
     result = today_actions.act(item_id, action, reason)
     done = _remember(result, item_id)
     if back == "earlier":
@@ -581,6 +590,159 @@ def _strings(form: object) -> dict[str, str]:
     return {k: v for k, v in form.items() if isinstance(v, str)}
 
 
+# ── A book, its runs and what is done to it ───────────────────────────────────
+
+def _find_book(view: today_view.Today, key: str) -> book_view.Page:
+    page = book_view.find(view, key)
+    if page is None:
+        raise HTTPException(status_code=404)
+    return page
+
+
+def _open_book(view: today_view.Today, key: str) -> today_view.Book:
+    """A book with real money that is still in use: the only kind anything is done to."""
+    found = next((b for b in view.books if b.key == key), None)
+    if found is None:
+        raise HTTPException(status_code=404)
+    return found
+
+
+def _book_page(template: str, title: str, view: today_view.Today, **context: object) -> HTMLResponse:
+    context.setdefault("about", "")
+    return render(f"ui/{template}.html", active="portfolio", title=title, nav_count=view.nav_count, book_url=book_view.url,
+                  run_url=book_view.run_url, when=lambda at: today_view.when_text(at, view.now), **context)
+
+
+@router.get("/book/{key}", response_class=HTMLResponse)
+def book_page(key: str, tab: str = "", since: str = "All", done: str = "") -> Response:
+    view = today_view.build()
+    page = _find_book(view, key)
+    if page.kind == "paper" and key == evidence.rules_slug():
+        return _go(f"{PREFIX}/evidence/baseline")
+    tabs = [(k, label) for k, label in book_view.TABS if k != "ideas" or page.kind == "account"]
+    tab = tab if tab in dict(tabs) else ""
+    since = since if since in today_view.PERIODS else "All"
+    rows = book_view.holdings(view, page)
+    runs = book_view.run_rows(page, book_view.RUNS_SHOWN if tab == "runs" else 1)
+    return _book_page(
+        "book", page.book.label, view, about=f"book:{key}" if page.book in view.books else "",
+        back=f"{PREFIX}/archive" if page.archived else f"{PREFIX}/portfolio", page=page, book=page.book, tab=tab,
+        tabs=tabs, since=since, periods=list(today_view.PERIODS), record=book_view.record(page, since), rows=rows,
+        old_day=portfolio.old_prices(rows), cash=portfolio._cash(page.book), runs=runs,
+        every=page.book.store.count_recommendations(), missing=book_view.missing_run(view) if page.kind == "fund" else None,
+        days=more.trade_days(book_view.trades(page)[:more.TRADES_STEP], _today_date()) if tab == "trades" else [],
+        trade_count=page.book.store.count_transactions(), ideas=book_view.ideas(page) if tab == "ideas" else [],
+        job=review.job(key) if page.kind == "account" else None, done=_DONE.pop(done, None))
+
+
+@router.get("/book/{key}/run/{run_id}", response_class=HTMLResponse)
+def run_page(key: str, run_id: str) -> HTMLResponse:
+    view = today_view.build()
+    page = _find_book(view, key)
+    run = book_view.read_run(view, page, run_id)
+    if run is None:
+        raise HTTPException(status_code=404)
+    return _book_page("run", run.kind, view, about=f"book:{key}" if page.book in view.books else "",
+                      back=book_view.url(key, "?tab=runs"), page=page, run=run)
+
+
+@router.get("/run/missing", response_class=HTMLResponse)
+def missing_run_page() -> Response:
+    view = today_view.build()
+    missing = book_view.missing_run(view)
+    if missing is None:
+        return _go(f"{book_view.url(today_view.FUND)}?done={_say('No run is missing. The latest one is here.')}")
+    return _book_page("run_missing", "Weekly run", view, back=book_view.url(today_view.FUND), missing=missing,
+                      next_run=today_view.when_text(view.next_run, view.now) if view.next_run else "")
+
+
+def _fill_page(view: today_view.Today, found: today_view.Book, draft: record_fill.Draft) -> HTMLResponse:
+    held = [(k, found.name(k)) for k, n in found.shares.items() if n]
+    return _book_page("record_fill", "Record a fill", view, back=book_view.url(found.key), book=found, draft=draft,
+                      held=sorted(held, key=lambda h: h[1].casefold()), today=_today_date().isoformat(),
+                      synced=found.key == today_view.FUND or bool(more.montrose_name(found)))
+
+
+@router.get("/book/{key}/fill", response_class=HTMLResponse)
+def fill_page(key: str, ticker: str = "", side: str = "buy") -> HTMLResponse:
+    view = today_view.build()
+    draft = record_fill.Draft(ticker=ticker.strip().upper()[:20], side="sell" if side == "sell" else "buy",
+                              day=_today_date().isoformat())
+    return _fill_page(view, _open_book(view, key), draft)
+
+
+@router.post("/book/{key}/fill")
+async def fill_save(request: Request, key: str) -> Response:
+    form = _strings(await request.form())
+    return await run_in_threadpool(_fill_save, key, form)
+
+
+def _fill_save(key: str, form: dict[str, str]) -> Response:
+    view = today_view.build()
+    found = _open_book(view, key)
+    draft = record_fill.read(form, _today_date())
+    booked = None if draft.errors else record_fill.save(found, draft, sure=form.get("sure") == "yes")
+    if booked is None:
+        return _fill_page(view, found, draft)
+    return _go(f"{book_view.url(key)}?done={_say(*booked)}")
+
+
+def _review_page(view: today_view.Today, found: today_view.Book, setup: review.Setup) -> HTMLResponse:
+    return _book_page("review", f"Run a review · {found.label}", view, back=book_view.url(found.key), book=found, setup=setup,
+                      models=lab.models(), limits=review.LIMITS, max_runs=review.sleeve_review.MAX_RUNS,
+                      max_brief=review.MAX_BRIEF, holdings=sum(1 for n in found.shares.values() if n))
+
+
+@router.get("/book/{key}/review", response_class=HTMLResponse)
+def review_page(key: str, ideas: str = "") -> Response:
+    if key == today_view.FUND:
+        raise HTTPException(status_code=404)
+    view = today_view.build()
+    found = _open_book(view, key)
+    setup = review.setup(found)
+    setup.values["ideas"] = ideas.strip()[:20]
+    return _review_page(view, found, setup)
+
+
+@router.post("/book/{key}/review")
+async def review_start(request: Request, key: str) -> Response:
+    form = _strings(await request.form())
+    return await run_in_threadpool(_review_start, key, form)
+
+
+def _review_start(key: str, form: dict[str, str]) -> Response:
+    if key == today_view.FUND:
+        raise HTTPException(status_code=404)
+    view = today_view.build()
+    found = _open_book(view, key)
+    setup = review.setup(found, form)
+    if setup.request is None:
+        return _review_page(view, found, setup)
+    try:
+        paper_web.begin_review(found.slug, setup.request)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        setup.problem = "Another review is running. Start this one when it is done."
+        return _review_page(view, found, setup)
+    return _go(book_view.url(key, "/review/job"))
+
+
+@router.get("/book/{key}/review/job", response_class=HTMLResponse)
+def review_job_page(key: str) -> Response:
+    view = today_view.build()
+    found = _open_book(view, key)
+    job = review.job(key)
+    if job is None:
+        return _go(book_view.url(key))
+    if job.status == "done":
+        if job.ideas:
+            return _go(f"{book_view.url(key)}?tab=ideas&done={_say('The ideas are ready.')}")
+        return _go(book_view.run_url(key, job.run_id) if job.run_id else book_view.url(key, "?tab=runs"))
+    return _book_page("review_job", f"Review · {found.label}", view, back=book_view.url(key), book=found, job=job,
+                      started=f"{job.started.astimezone(today_view.LOCAL):%H:%M}")
+
+
 # ── More ──────────────────────────────────────────────────────────────────────
 
 MORE = f"{PREFIX}/more"
@@ -609,7 +771,8 @@ def more_page() -> HTMLResponse:
         ("document", "Prompt and guidance", more.guidance_line(cfg, _today_date()), f"{PREFIX}/prompt"),
         ("archive", "Archive", more.count(len(more.archive()), "old book"), f"{PREFIX}/archive"),
         ("chat", "Ask history", more.count(ask.question_count(), "question"), f"{ask.PREFIX}/history"),
-        ("plus", "Add account", "from Montrose, a screenshot or a file", f"{PREFIX}/accounts/add"),
+        ("plus", "Add account", "from Montrose, a screenshot, a file or by hand", f"{PREFIX}/accounts/add"),
+        ("people", "Members and invites", "not connected yet", f"{PREFIX}/people"),
         ("settings", "Settings", "theme follows the system", f"{PREFIX}/settings"),
     ]
     return render("ui/more.html", active="more", title="More", about="", nav_count=view.nav_count, rows=rows)
@@ -654,6 +817,28 @@ def prompt_page() -> HTMLResponse:
                       guidance=more.guidance(cfg, _today_date()))
 
 
+@router.get("/prompt/edit", response_class=HTMLResponse)
+def mandate_page() -> HTMLResponse:
+    """The editor as designed. It cannot save: the mandate is a file in the repository."""
+    cfg, _store = today_view.deps()
+    try:
+        text = Path(cfg.mandate_path).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    return _more_page("mandate_edit", "Edit the mandate", about="page:prompt", back=f"{PREFIX}/prompt", text=text,
+                      filename=Path(cfg.mandate_path).name)
+
+
+@router.get("/people", response_class=HTMLResponse)
+def people_page() -> HTMLResponse:
+    return _more_page("people", "Members and invites", about="")
+
+
+@router.get("/people/first-day", response_class=HTMLResponse)
+def first_day_page() -> HTMLResponse:
+    return _more_page("first_day", "A member’s first day", about="", back=f"{PREFIX}/people")
+
+
 @router.get("/archive", response_class=HTMLResponse)
 def archive_page() -> HTMLResponse:
     return _more_page("archive", "Archive", rows=more.archive())
@@ -676,7 +861,8 @@ def _add_page(request: Request, draft: add_account.Draft, refused: str = "") -> 
 @router.get("/accounts/add", response_class=HTMLResponse)
 def add_account_page(request: Request, source: str = "") -> HTMLResponse:
     known = {key for key, _label, _text in add_account.SOURCES}
-    return _add_page(request, add_account.Draft(source=source if source in known else "montrose"))
+    draft = add_account.Draft(source=source if source in known else "montrose")
+    return _add_page(request, add_account.by_hand(draft) if draft.source == "hand" else draft)
 
 
 @router.post("/accounts/add/montrose", response_class=HTMLResponse)

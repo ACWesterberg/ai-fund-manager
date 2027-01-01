@@ -119,6 +119,24 @@ def _run_review(job_id: str, slug: str, req: ReviewRequest) -> None:
                 _review_job.update(status="error", error=str(e))
 
 
+def begin_review(slug: str, req: ReviewRequest) -> str:
+    """Start the one review job and return its id; 409 while another is running."""
+    global _review_job
+    with _review_lock:
+        if _review_job and _review_job["status"] == "running":
+            raise HTTPException(
+                status_code=409,
+                detail=f"A review of {_review_job['slug']!r} is already running")
+        job_id = uuid.uuid4().hex[:12]
+        _review_job = {
+            "id": job_id, "slug": slug, "status": "running",
+            "params": req.model_dump(), "result": None, "error": None,
+            "started": time.time(),
+        }
+    threading.Thread(target=_run_review, args=(job_id, slug, req), daemon=True).start()
+    return job_id
+
+
 jinja_env = Environment(loader=FileSystemLoader(str(_TEMPLATES_DIR)), autoescape=True)
 nav.install(jinja_env)
 
@@ -1140,7 +1158,6 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
     @router.post("/{slug}/review")
     def start_review(slug: str, req: ReviewRequest):
         """Kick off a background re-decision of this sleeve."""
-        global _review_job
         if not real:
             raise HTTPException(status_code=404, detail="Reviews run on live sleeves only")
         try:
@@ -1170,18 +1187,7 @@ def make_portfolio_router(prefix: str, kind: str, section_label: str,
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e)) from None
 
-        with _review_lock:
-            if _review_job and _review_job["status"] == "running":
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"A review of {_review_job['slug']!r} is already running")
-            job_id = uuid.uuid4().hex[:12]
-            _review_job = {
-                "id": job_id, "slug": slug, "status": "running",
-                "params": req.model_dump(), "result": None, "error": None,
-                "started": time.time(),
-            }
-        threading.Thread(target=_run_review, args=(job_id, slug, req), daemon=True).start()
+        job_id = begin_review(slug, req)
         return {"job_id": job_id}
 
     @router.get("/{slug}/review/scopes")

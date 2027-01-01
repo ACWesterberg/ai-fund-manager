@@ -189,7 +189,7 @@ def _book(rest: str, view: t.Today) -> Context | None:
         return None
     ctx = Context(f"book:{rest}", card.book.label,
                   _bits(f"{card.value:,.0f} SEK" if card.value is not None else "no value yet", card.line), "real",
-                  f"/ui/holdings?book={quote(rest)}",
+                  f"/ui/book/{quote(rest)}",
                   suggestions=["How spread out is this account?", "Which holdings have no plan?",
                                "What is waiting here?"])
     _book_facts(ctx, card, view)

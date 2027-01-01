@@ -1,0 +1,13 @@
+{# The weekly run that did not come. The app knows that it is missing, not why. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  <div><p class="sub muted">AI fund</p><h2 class="verdict">{{ missing.title }}</h2></div>
+  {{ ui.warn_box(missing.sub ~ ".", "Nothing was changed in the fund. The reason is in the run’s log and in Telegram.") }}
+  <div class="card stack"><b class="row-title">What happens now</b>
+    <p class="muted">{% if next_run %}The next planned run is {{ next_run }}. {% endif %}To run it sooner, send /run to the bot on Telegram.</p></div>
+  <button class="btn dark block tall" type="button" disabled>Run again now</button>
+  <p class="sub muted lab-foot">Starting a run from here is not connected yet</p>
+</div>
+{% endblock %}

@@ -15,7 +15,9 @@ from fundmgr.vision.portfolio_photo import to_float
 
 SOURCES = (("montrose", "Montrose", "Read from your login. Kept in step every 30 minutes."),
            ("photo", "A screenshot", "Of any broker. You check what was read."),
-           ("file", "A file", "CSV or JSON export."))
+           ("file", "A file", "CSV or JSON export."),
+           ("hand", "By hand", "One line for each holding."))
+HAND_ROWS = 5
 BENCHMARKS = (("", "Picked from the holdings"), ("^OMX", "OMXS30 (Swedish shares)"),
               ("URTH", "MSCI World (the rest)"))
 MAX_ROWS = 200
@@ -159,6 +161,12 @@ def review(draft: Draft, parsed: dict, warnings: list[str] = ()) -> Draft:
     return draft
 
 
+def by_hand(draft: Draft) -> Draft:
+    """Empty rows to fill in. One left empty is left out without a word."""
+    draft.rows = [Row() for _ in range(HAND_ROWS)]
+    return draft
+
+
 def from_file(draft: Draft, name: str, raw: bytes) -> Draft:
     from fundmgr import accounts
     try:
@@ -235,6 +243,8 @@ def _read_rows(draft: Draft, form: dict[str, str]) -> None:
         row = Row(**{k: form.get(f"r{i}_{k}", "").strip() for k in FIELDS}, keep=f"r{i}_keep" in form)
         row.ticker = row.ticker.upper()
         draft.rows.append(row)
+        if draft.source == "hand":
+            row.keep = any((row.name, row.ticker, row.shares, row.cost))
         if not row.keep:
             continue
         wrong = [word for word, ok in (
@@ -245,7 +255,8 @@ def _read_rows(draft: Draft, form: dict[str, str]) -> None:
             row.error = f"Check the {' and the '.join(wrong)}, or leave the row out."
     kept = [r for r in draft.rows if r.keep]
     if not kept:
-        draft.errors["rows"] = "Keep at least one holding."
+        draft.errors["rows"] = "Fill in at least one holding." if draft.source == "hand" \
+            else "Keep at least one holding."
     elif any(r.error for r in kept):
         draft.errors["rows"] = "Some rows need a look."
     else:
@@ -280,6 +291,6 @@ def create(draft: Draft) -> tuple[str, str, list[str]]:
              "shares": to_float(r.shares), "avg_cost_sek": to_float(r.cost)} for r in kept]}
         slug, log = accounts.create_account(
             draft.name, snapshot, benchmark=draft.benchmark or pick_benchmark(kept),
-            source="screenshot" if draft.source == "photo" else "file")
+            source={"photo": "screenshot", "hand": "by hand"}.get(draft.source, "file"))
     meta, _store = paper.open_portfolio(slug)
     return slug, meta["name"], [line.removeprefix("⚠").strip() for line in log if line.startswith("⚠")]

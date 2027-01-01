@@ -1,0 +1,14 @@
+{# The mandate editor as designed. Not connected: saving would change a tracked file on
+   the server, and the next deploy would stop on it. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<form class="narrow stack">
+  {{ ui.warn_box("Not connected yet.", "You can read and try out changes here, but nothing is saved. The mandate is still changed in " ~ filename ~ " in the repository.") }}
+  <label class="field-label" for="f-mandate">Mandate and kill criteria</label>
+  <textarea class="field area mandate-text" id="f-mandate" rows="24" spellcheck="false">
+{{ text }}</textarea>
+  <div class="action-row lab-steps"><button class="btn dark tall" type="button" disabled>Save</button>{{ ui.button("Back", "soft", href=ui_prefix ~ "/prompt", tall=True) }}</div>
+  <p class="sub muted lab-foot">A new mandate ends the experiments that were started under the old one. Saving will ask for your password</p>
+</form>
+{% endblock %}

@@ -1,0 +1,32 @@
+{# What a review is asked to do. With an amount of new money it looks for ideas instead. #}
+{% extends "ui/level2.html" %}
+{% from "ui/_icons.html" import icon %}
+{% import "ui/_macros.html" as ui with context %}
+{% set v = setup["values"] %}
+{% macro error(name) %}{% if setup.errors[name] %}<p class="field-error" id="{{ name }}-error">{{ icon("warn", 16) }} {{ setup.errors[name] }}</p>{% endif %}{% endmacro %}
+{% macro invalid(name) %}{% if setup.errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}{% endmacro %}
+{% block content %}
+<form class="narrow stack" method="post" action="{{ book_url(book.key, '/review') }}">
+  <p class="muted">The AI reads your {{ holdings }} holding{{ "" if holdings == 1 else "s" }} in {{ book.label }} and their plans, and suggests changes. Nothing is placed.</p>
+  {% if setup.problem %}<div role="alert">{{ ui.warn_box("Not started.", setup.problem) }}</div>{% endif %}
+  <div class="field-pair">
+    <div><label class="field-label" for="f-model">Model</label>
+      <select class="field" id="f-model" name="model"{{ invalid("model") }}>{% for value, label in models %}<option value="{{ value }}"{% if value == v.model %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{{ error("model") }}</div>
+    <div><label class="field-label" for="f-runs">Times to ask</label>
+      <select class="field" id="f-runs" name="runs"{{ invalid("runs") }}>{% for n in range(1, max_runs + 1) %}<option{% if n|string == v.runs %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>{{ error("runs") }}</div>
+  </div>
+  <h2 class="heading">Limits</h2>
+  <div class="field-pair">{% for name, label, unit, low, high in limits %}
+    <div><label class="field-label" for="f-{{ name }}">{{ label }}{{ ", " ~ unit if unit else "" }}</label>
+      <input class="field" id="f-{{ name }}" name="{{ name }}" value="{{ v[name] }}" inputmode="decimal" autocomplete="off" placeholder="{{ setup.usual[name] }}"{{ invalid(name) }}>{{ error(name) }}</div>{% endfor %}</div>
+  <p class="sub muted">A grey number is the usual limit. What you write is remembered for this account.</p>
+  <div><label class="field-label" for="f-brief">Brief, in your words</label>
+    <textarea class="field area" id="f-brief" name="brief" rows="3" maxlength="{{ max_brief }}" placeholder="Trim what is over its target"{{ invalid("brief") }}>
+{{ v.brief }}</textarea>{{ error("brief") }}</div>
+  <div><label class="field-label" for="f-ideas">Ideas only, for new money, SEK</label>
+    <input class="field" id="f-ideas" name="ideas" value="{{ v.ideas }}" inputmode="numeric" autocomplete="off" placeholder="empty for a review"{{ invalid("ideas") }}>{{ error("ideas") }}
+    <p class="sub muted">With an amount here it suggests up to five stocks you don’t hold, and leaves the rest alone.</p></div>
+  <button class="btn dark block tall" type="submit">Start</button>
+  <p class="sub muted lab-foot">It takes some minutes and you can leave. A review updates the plans of the stocks it covers; ideas change nothing</p>
+</form>
+{% endblock %}

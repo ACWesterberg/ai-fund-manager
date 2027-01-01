@@ -178,11 +178,12 @@ Everything is cron on the Pi; there is no in-process scheduler.
 | `fund account-tickets` | every 10 min, 09–17 weekdays | only for a waiting trade with news since its plan (small model) |
 | `fund report-check` | weekdays 08:45 + 18:30 | yes — only when a holding has a new report (N-sample consensus) |
 | `fund rules-book --if-due --notify` | weekdays 10:15 | no — opens the rules-only book, then rebalances it each quarter |
+| `fund mark --if-trading-day` | weekdays 17:55 | no — stores the real fund's value after the close, so its chart has a point every trading day |
 | `fund shortlist-warm` | Sun + Wed 18:40 | no — F-scores for the shadow shortlist, outside the run |
 | `fund optimize` × 5 | Sun 02:00–04:00 | yes — **gated, see below** |
 | `deploy/backup.sh` | daily 03:00 + post-run | no |
 
-The account jobs, montrose-import --auto, earnings-watch, report-check, rules-book and shortlist-warm are installed by `deploy/managed_cron.sh` on every deploy, as a marked block in the crontab; everything else is pasted by hand from `deploy/cron.example`.
+The account jobs, montrose-import --auto, earnings-watch, report-check, rules-book, mark and shortlist-warm are installed by `deploy/managed_cron.sh` on every deploy, as a marked block in the crontab; everything else is pasted by hand from `deploy/cron.example`.
 
 Run times are staggered so the funds don't collide, and each is placed 30 min after its market's open. `fund run` gates itself on holidays; the others don't need to. Each fund's `run` also holds an exclusive lock (`<db>.run.lock`), so a second one started while it is still going exits without doing anything.
 

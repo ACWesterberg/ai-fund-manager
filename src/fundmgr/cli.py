@@ -1297,9 +1297,20 @@ def _mark_after_ledger_change(cfg, store, trade_date: str) -> None:
 
 
 @cli.command("mark")
-def mark():
+@click.option("--if-trading-day", is_flag=True,
+              help="Do nothing when the fund's main market holds no session today (for cron)")
+def mark(if_trading_day: bool):
     """Record today's NAV at live prices. No model calls, no trades."""
     cfg, store = _get_store()
+    if if_trading_day:
+        from fundmgr.data.market_hours import dominant_calendar, is_trading_day
+
+        # Every price on a holiday is the last session's, so a point would date an
+        # old value today. Unknown calendars mark as usual, like the run's own gate.
+        mic = dominant_calendar(cfg.universe_path)
+        if mic is not None and is_trading_day(mic) is False:
+            click.echo(f"  {mic} holds no session today, NAV not marked.")
+            return
     if _mark_nav(cfg, store) is None:
         sys.exit(1)
 

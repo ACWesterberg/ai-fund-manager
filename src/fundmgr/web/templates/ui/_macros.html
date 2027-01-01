@@ -154,11 +154,17 @@
 {%- endmacro %}
 
 {# Insight: explains, never acts. The only control is "Ask about it". #}
+{# The quiet Ask button of a card or section. `what` completes "Ask about …" for a
+   screen reader; the page opens without JavaScript, the sheet with it. #}
+{% macro ask(key, what) -%}
+<a class="ask-button" href="{{ ask_url(key) }}" data-ask aria-label="Ask about {{ what }}">{{ icon("chat", 16) }}</a>
+{%- endmacro %}
+
 {% macro insight(title, text, ask_href=None) -%}
 <div class="card insight">
   <span class="insight-icon">{{ icon("spark", 16) }}</span>
   <span class="insight-text"><b>{{ title }}</b><span class="muted">{{ text }}</span></span>
-  {% if ask_href %}{{ control("Ask about it", href=ask_href) }}{% endif %}
+  {% if ask_href %}<a class="ctl" href="{{ ask_href }}" data-ask>Ask about it</a>{% endif %}
 </div>
 {%- endmacro %}
 

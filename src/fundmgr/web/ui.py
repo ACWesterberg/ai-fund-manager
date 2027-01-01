@@ -6,25 +6,30 @@ Portfolio (`web/portfolio.py`), with a page per holding (`web/holding.py`) and i
 plan editor (`web/plan_editor.py`), Evidence (`web/evidence.py`) with its
 experiments, the rules-only baseline and the learnings, and the Lab (`web/lab.py`),
 which starts its generations through the old page's job slot (`web/whatif.py`). More
-is a placeholder that says what will fill it; `/ui/kit` shows every component on the
-real tokens. See `redesign/` for the design it is built from.
+(`web/more.py`) leads to the trades, the universe, the prompt, the archive, adding an
+account (`web/add_account.py`) and settings. Ask (`web/ask.py`) answers questions about
+whatever is on the screen. `/ui/kit` shows every component on the real tokens. See
+`redesign/` for the design it is built from.
 """
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import zlib
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from contextvars import ContextVar
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader
 
-from fundmgr.web import auth, evidence, holding, lab, plan_editor, portfolio, today_actions, today_sheet
+from fundmgr.web import add_account, ask, auth, evidence, holding, lab, more, plan_editor, portfolio, today_actions, today_sheet
+from fundmgr.web import paper as paper_web
 from fundmgr.web import today as today_view
 from fundmgr.web import whatif as lab_jobs
 
@@ -41,15 +46,6 @@ NAV: tuple[tuple[str, str, str, str], ...] = (
     ("lab", "Lab", "/lab", "flask"),
     ("more", "More", "/more", "dots"),
 )
-
-# What each main page will hold, said on its placeholder until its slice is built.
-PLACEHOLDERS: dict[str, dict[str, str]] = {
-    "more": {
-        "what": "Trades, universe, prompt, archive and account settings.",
-        "old_path": "/", "old_label": "the current dashboard",
-    },
-}
-
 
 def fmt_money(value: float | int | None, decimals: int = 0) -> str:
     """373744 → '373,744'; 412.4 with decimals=2 → '412.40'. The unit is set beside it."""
@@ -103,11 +99,41 @@ env.filters["date"] = today_view.ui_charts.day_label
 env.filters["first_upper"] = lambda text: text[:1].upper() + text[1:]
 
 
+# The account chosen in the switcher, for the request being answered. It lives in the
+# address and nowhere else, so two tabs can show two accounts.
+_ACCOUNT: ContextVar[str] = ContextVar("ui_account", default="")
+_KEY = re.compile(r"[\w.-]{1,80}")
+_LINK = re.compile(r'(?<= )(href|action|data-home)="(/ui[^"]*)"')
+
+
+async def _read_account(request: Request) -> None:
+    # async, so the value is set where a page run in the thread pool copies it from.
+    key = request.query_params.get("account", "")
+    _ACCOUNT.set(key if _KEY.fullmatch(key) else "")
+
+
+def keep(url: str, account: str | None = None) -> str:
+    """The address with the chosen account on it. An address that names an account
+    itself is left alone, also when it names none ('account=' is all of them)."""
+    account = _ACCOUNT.get() if account is None else account
+    if not account or not url.startswith(PREFIX) or re.search(r"[?&;]account=", url):
+        return url
+    path, mark, rest = url.partition("#")
+    return f"{path}{'&' if '?' in path else '?'}account={quote(account)}{mark}{rest}"
+
+
+def _go(url: str, account: str | None = None) -> RedirectResponse:
+    return RedirectResponse(keep(url, account), status_code=303)
+
+
 def today_url(view: today_view.Today, item: str = "", done: str = "") -> str:
     """Today with the same account and period, and an item open when one is named."""
     query = {"account": view.account, "period": view.period if view.period != "1M" else "",
              "item": item, "done": done}
     shown = urlencode({k: v for k, v in query.items() if v})
+    if _ACCOUNT.get() and not view.account:
+        # Built from every account, so the item may belong to another than the chosen one.
+        shown = "account=" + (f"&{shown}" if shown else "")
     return f"{PREFIX}/" + (f"?{shown}" if shown else "")
 
 
@@ -120,12 +146,23 @@ def holdings_url(book: str = "", show: str = "", sector: str = "") -> str:
     return f"{PREFIX}/holdings" + (f"?{shown}" if shown else "")
 
 
+def ask_url(key: str = "") -> str:
+    return ask.PREFIX + (f"?{urlencode({'about': key})}" if key else "")
+
+
 env.globals.update(asset=asset, holding_url=today_sheet.holding_url, holdings_url=holdings_url, monogram=monogram, ui_prefix=PREFIX, ui_nav=NAV,
-                   today_url=today_url, action_url=action_url)
+                   today_url=today_url, action_url=action_url, ask_url=ask_url)
 
 
 def render(template: str, **context: object) -> HTMLResponse:
-    return HTMLResponse(env.get_template(template).render(**context))
+    """`about` is what the band's Ask button asks about: a main page is its own subject."""
+    context.setdefault("about", f"page:{context['active']}" if "back" not in context and "active" in context else "")
+    page = env.get_template(template).render(account=_ACCOUNT.get(), **context)
+    if _ACCOUNT.get():
+        # In one place, so no link can forget the account. Text is escaped before it gets
+        # here, so what a model wrote cannot look like an attribute.
+        page = _LINK.sub(lambda m: f'{m[1]}="{keep(m[2])}"', page)
+    return HTMLResponse(page)
 
 
 # What the last action said, kept until the page after it has shown it once. In
@@ -146,12 +183,12 @@ def _say(text: str, undo: str = "") -> str:
     return token
 
 
-router = APIRouter(prefix=PREFIX)
+router = APIRouter(prefix=PREFIX, dependencies=[Depends(_read_account)])
 
 
 @router.get("/kit", response_class=HTMLResponse)
 def kit() -> HTMLResponse:
-    return render("ui/kit.html", active="more", title="Components")
+    return render("ui/kit.html", active="more", title="Components", about="")
 
 
 @router.get("/kit/level-2", response_class=HTMLResponse)
@@ -190,14 +227,14 @@ def item_action(item_id: str, action: str, reason: str = Form(""), period: str =
     result = today_actions.act(item_id, action, reason)
     done = _remember(result, item_id)
     if back == "earlier":
-        return RedirectResponse(f"{PREFIX}/earlier?done={done}", status_code=303)
+        return _go(f"{PREFIX}/earlier?done={done}")
     if back.startswith("holding:") and back.count(":") == 2:
         _, book, ticker = back.split(":")
-        return RedirectResponse(today_sheet.holding_url(book, ticker, f"?done={done}"), status_code=303)
+        return _go(today_sheet.holding_url(book, ticker, f"?done={done}"), account)
     query = {"account": account, "period": period, "done": done}
     if action == "ticket":
         query["item"] = item_id  # the ticket, or why there is none, is in the sheet
-    return RedirectResponse(f"{PREFIX}/?{urlencode(query)}", status_code=303)
+    return _go(f"{PREFIX}/?{urlencode(query)}")
 
 
 def _plural(n: int, noun: str) -> str:
@@ -227,6 +264,7 @@ def holdings_page(book: str = "", show: str = "", sector: str = "", done: str = 
     rows = portfolio.holdings(view, [b for b in view.books if book in ("", b.key)])
     return render(
         "ui/holdings.html", active="portfolio", title="Holdings", back=f"{PREFIX}/portfolio",
+        about=f"book:{book}" if book else "page:portfolio",
         view=view, nav_count=view.nav_count, book=book, show=show, sector=sector, every=len(rows),
         rows=portfolio.filtered(rows, show, sector), old_day=portfolio.old_prices(rows), sectors=portfolio.sectors(rows),
         filters=portfolio.FILTERS, done=_DONE.pop(done, None))
@@ -240,7 +278,7 @@ def _held(view: today_view.Today, book: str, ticker: str) -> portfolio.Holding |
 def _not_held(done: str = "") -> RedirectResponse:
     """A name that was sold, often by the button just pressed: the list, and what it said."""
     said = done if done in _DONE else _say("That holding is no longer in the portfolio.")
-    return RedirectResponse(f"{PREFIX}/portfolio?done={said}", status_code=303)
+    return _go(f"{PREFIX}/portfolio?done={said}")
 
 
 @router.get("/holding/{book}/{ticker}", response_class=HTMLResponse)
@@ -255,8 +293,9 @@ def holding_page(book: str, ticker: str, since: str = "All", done: str = "") -> 
     said = {(i["sheet"].get("run") or {}).get("quote") for i in open_items[:1]}
     return render(
         "ui/holding.html", active="portfolio", title=h.name, back=f"{PREFIX}/portfolio",
+        about=f"holding:{h.book.key}:{h.ticker}",
         nav_count=view.nav_count, h=h, view=view, is_fund=is_fund,
-        here={"period": "1M", "account": "", "back": f"holding:{h.book.key}:{h.ticker}"},
+        here={"period": "1M", "account": _ACCOUNT.get(), "back": f"holding:{h.book.key}:{h.ticker}"},
         elsewhere=holding.elsewhere(view, h.book, h.ticker), since=since, ranges=holding.SINCE,
         chart=holding.chart(h, since), open_items=open_items,
         plan=holding.plan(h, said - {None}), timeline=holding.timeline(h),
@@ -308,7 +347,7 @@ def _save_plan(request: Request, book: str, ticker: str, form: dict[str, str]) -
         return _editor(view, h, edit, level)
     page = today_sheet.holding_url(h.book.key, h.ticker)
     if not edit.changes:
-        return RedirectResponse(f"{page}?done={_say('Nothing was changed.')}", status_code=303)
+        return _go(f"{page}?done={_say('Nothing was changed.')}")
     asked = not auth.recently_confirmed(request)
     if asked:
         refused = auth.check_password(request, form["password"]) if "password" in form else ""
@@ -319,8 +358,7 @@ def _save_plan(request: Request, book: str, ticker: str, form: dict[str, str]) -
     except plan_editor.SaveFailed as exc:
         edit.problem = str(exc)[:200] or "The database could not be written."
         return _editor(view, h, edit, level)
-    response = RedirectResponse(f"{page}?done={_say('Saved · ' + ', '.join(edit.summary))}",
-                                status_code=303)
+    response = _go(f"{page}?done={_say('Saved · ' + ', '.join(edit.summary))}")
     if asked:
         auth.remember_confirmation(request, response)
     return response
@@ -336,8 +374,7 @@ def write_plan(book: str, ticker: str, overwrite: str = Form("")) -> RedirectRes
     started = paper_web._start_plan_job(h.book.slug, [h.ticker], overwrite=overwrite == "yes")
     said = _say("The AI is writing the plan. It takes a minute or two." if started
                 else f"The AI is already writing plans for {h.book.label}. Try again when it is done.")
-    return RedirectResponse(today_sheet.holding_url(h.book.key, h.ticker, f"?done={said}"),
-                            status_code=303)
+    return _go(today_sheet.holding_url(h.book.key, h.ticker, f"?done={said}"))
 
 
 @router.get("/evidence", response_class=HTMLResponse)
@@ -362,7 +399,7 @@ def experiment_page(name: str) -> HTMLResponse:
     pair = next((p for p in evidence.pairs(*today_view.deps()) if p.name == name), None)
     if pair is None:
         raise HTTPException(status_code=404)
-    return render("ui/experiment.html", active="evidence", title="Experiment", back=f"{PREFIX}/evidence",
+    return render("ui/experiment.html", about=f"pair:{pair.name}", active="evidence", title="Experiment", back=f"{PREFIX}/evidence",
                   nav_count=view.nav_count, pair=pair, needed=evidence.MIN_PERIODS,
                   chart=evidence.pair_chart(pair), pp=evidence.pp)
 
@@ -370,7 +407,7 @@ def experiment_page(name: str) -> HTMLResponse:
 @router.get("/evidence/baseline", response_class=HTMLResponse)
 def baseline_page() -> HTMLResponse:
     view, book = today_view.build(), evidence.baseline_book()
-    return render("ui/baseline.html", active="evidence", title="Rules-only baseline",
+    return render("ui/baseline.html", about="baseline", active="evidence", title="Rules-only baseline",
                   back=f"{PREFIX}/evidence", nav_count=view.nav_count,
                   compared=evidence.comparison(view, book),
                   base=evidence.baseline(book, evidence.today()) if book else None)
@@ -384,7 +421,7 @@ def learnings_page(show: str = "", category: str = "") -> HTMLResponse:
     rows = learned.retired if retired else learned.lessons
     kinds = learned.categories(rows)
     category = category if category in dict(kinds) else ""
-    return render("ui/learnings.html", active="evidence", title="Retired lessons" if retired else "Learnings",
+    return render("ui/learnings.html", about="learnings", lesson_key=ask.lesson_key, active="evidence", title="Retired lessons" if retired else "Learnings",
                   back=f"{PREFIX}/evidence" + ("/learnings" if retired else ""), nav_count=view.nav_count,
                   learned=learned, retired=retired, kinds=kinds, category=category,
                   this_year=evidence.today().year,
@@ -463,16 +500,16 @@ def _lab_start(form: dict[str, str]) -> Response:
         setup.problem = ("Another generation is running. Wait for it, or stop it first."
                          if exc.status_code == 409 else str(exc.detail))
         return _lab_form(setup, exc.status_code)
-    return RedirectResponse(f"{lab.PREFIX}/job", status_code=303)
+    return _go(f"{lab.PREFIX}/job")
 
 
 @router.get("/lab/job", response_class=HTMLResponse)
 def lab_job_page() -> Response:
     job = lab.job()
     if job and job.state == "done" and job.run_id and lab.find_run(job.run_id):
-        return RedirectResponse(f"{lab.PREFIX}/run/{job.run_id}", status_code=303)
+        return _go(f"{lab.PREFIX}/run/{job.run_id}")
     if job is None or job.state not in ("running", "error"):
-        return RedirectResponse(lab.PREFIX, status_code=303)
+        return _go(lab.PREFIX)
     return _lab_page("lab_job", job.title, job=job,
                      started=f"{job.started.astimezone(today_view.LOCAL):%H:%M}")
 
@@ -481,7 +518,7 @@ def lab_job_page() -> Response:
 def lab_stop(job_id: str = Form("")) -> RedirectResponse:
     said = _say("Stopped. Nothing was stored." if lab_jobs.stop_job(job_id)
                 else "It was already done, so there was nothing to stop.")
-    return RedirectResponse(f"{lab.PREFIX}?done={said}", status_code=303)
+    return _go(f"{lab.PREFIX}?done={said}")
 
 
 def _lab_run(run_id: str) -> lab.Run:
@@ -495,7 +532,7 @@ def _lab_run_page(request: Request, run: lab.Run, promotion: lab.Promotion | Non
                   refused: str = "", every: bool = False, done: str = "") -> HTMLResponse:
     headline, line = lab.verdict(run)
     return _lab_page(
-        "lab_run", run.title, run=run, headline=headline, line=line, every=every, promotion=promotion,
+        "lab_run", run.title, about=f"run:{run.id}", run=run, headline=headline, line=line, every=every, promotion=promotion,
         mixes=[m for m in (("Regions", lab.mix_rows(run, "regions")), ("Style", lab.mix_rows(run, "styles"))) if m[1]],
         facts=lab.facts(run), cautions=lab.cautions(run), words=lab.holding_words, quote=lab.quote,
         again=lab.again_url(run), refused=refused, max_name=lab.MAX_NAME,
@@ -521,7 +558,7 @@ def _lab_promote(request: Request, run_id: str, form: dict[str, str]) -> Respons
     run = _lab_run(run_id)
     page = f"{lab.PREFIX}/run/{run.id}"
     if run.sleeve:
-        return RedirectResponse(f"{page}?done={_say('This run is already a sleeve.')}", status_code=303)
+        return _go(f"{page}?done={_say('This run is already a sleeve.')}")
     promotion = lab.read_promotion(run, form)
     asked = not auth.recently_confirmed(request)
     refused = ""
@@ -534,19 +571,247 @@ def _lab_promote(request: Request, run_id: str, form: dict[str, str]) -> Respons
     except Exception as exc:  # a price feed or the disk: the sheet says what, the run is untouched
         promotion.problem = str(exc)[:300] or "The book could not be written."
         return _lab_run_page(request, run, promotion)
-    response = RedirectResponse(f"{page}?done={_say(said)}", status_code=303)
+    response = _go(f"{page}?done={_say(said)}")
     if asked:
         auth.remember_confirmation(request, response)
     return response
 
 
-@router.get("/{page}", response_class=HTMLResponse)
-def main_page(page: str) -> HTMLResponse:
-    if page not in PLACEHOLDERS:
+def _strings(form: object) -> dict[str, str]:
+    return {k: v for k, v in form.items() if isinstance(v, str)}
+
+
+# ── More ──────────────────────────────────────────────────────────────────────
+
+MORE = f"{PREFIX}/more"
+
+
+def _today_date() -> date:
+    return datetime.now(today_view.LOCAL).date()
+
+
+def _more_page(template: str, title: str, **context: object) -> HTMLResponse:
+    context.setdefault("back", MORE)
+    context.setdefault("nav_count", today_view.build().nav_count)
+    return render(f"ui/{template}.html", active="more", title=title, **context)
+
+
+@router.get("/more", response_class=HTMLResponse)
+def more_page() -> HTMLResponse:
+    view = today_view.build()
+    cfg, _store = today_view.deps()
+    names = more.universe(cfg.universe_path)
+    missing = sum(not n.sector for n in names)
+    rows = [
+        ("trades", "All trades", more.count(more.trade_count(view), "fill"), f"{PREFIX}/trades"),
+        ("globe", "Universe", more.count(len(names), "name")
+         + (f" · {missing:,} not classified" if missing else ""), f"{PREFIX}/universe"),
+        ("document", "Prompt and guidance", more.guidance_line(cfg, _today_date()), f"{PREFIX}/prompt"),
+        ("archive", "Archive", more.count(len(more.archive()), "old book"), f"{PREFIX}/archive"),
+        ("chat", "Ask history", more.count(ask.question_count(), "question"), f"{ask.PREFIX}/history"),
+        ("plus", "Add account", "from Montrose, a screenshot or a file", f"{PREFIX}/accounts/add"),
+        ("settings", "Settings", "theme follows the system", f"{PREFIX}/settings"),
+    ]
+    return render("ui/more.html", active="more", title="More", about="", nav_count=view.nav_count, rows=rows)
+
+
+@router.get("/trades", response_class=HTMLResponse)
+def trades_page(book: str = "", n: int = more.TRADES_STEP) -> HTMLResponse:
+    view = today_view.build()
+    keys = [b.key for b in view.books]
+    # Opened from an account it starts on that account; its own pills decide after that.
+    book = book if book in (more.ALL, more.PAPER, *keys) else _ACCOUNT.get()
+    book = book if book in (more.PAPER, *keys) else more.ALL
+    rows = more.trades(view, book)
+    n = max(more.TRADES_STEP, n)
+    pills = [(more.ALL, "All"), *((b.key, b.label) for b in view.books), (more.PAPER, "Paper")]
+    return _more_page("trades", "All trades", about="page:trades", nav_count=view.nav_count, book=book, pills=pills,
+                      days=more.trade_days(rows[:n], _today_date()), left=max(0, len(rows) - n),
+                      next_n=n + more.TRADES_STEP)
+
+
+@router.get("/universe", response_class=HTMLResponse)
+def universe_page(q: str = "", show: str = "", n: int = more.UNIVERSE_STEP) -> HTMLResponse:
+    view = today_view.build()
+    cfg, _store = today_view.deps()
+    names = more.universe(cfg.universe_path)
+    q = q.strip()[:80]
+    found = more.search(names, q, show == "unclassified")
+    n = max(more.UNIVERSE_STEP, n)
+    held = {ticker: today_sheet.holding_url(b.key, ticker) for b in reversed(view.books)
+            for ticker, shares in b.shares.items() if shares}
+    return _more_page("universe", "Universe", about="page:universe", nav_count=view.nav_count, q=q, show=show,
+                      every=len(names), missing=sum(not x.sector for x in names), found=len(found), rows=found[:n],
+                      held=held, top_n=cfg.screener.top_n,
+                      more_url=f"{PREFIX}/universe?{urlencode({'q': q, 'show': show, 'n': n + more.UNIVERSE_STEP})}"
+                      if len(found) > n else "")
+
+
+@router.get("/prompt", response_class=HTMLResponse)
+def prompt_page() -> HTMLResponse:
+    cfg, _store = today_view.deps()
+    return _more_page("prompt", "Prompt and guidance", about="page:prompt", mandate=more.mandate(cfg),
+                      guidance=more.guidance(cfg, _today_date()))
+
+
+@router.get("/archive", response_class=HTMLResponse)
+def archive_page() -> HTMLResponse:
+    return _more_page("archive", "Archive", rows=more.archive())
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page() -> HTMLResponse:
+    return _more_page("settings", "Settings", days=auth.SESSION_DAYS, minutes=auth.CONFIRM_MINUTES,
+                      used=ask.used_today(), cap=ask.cap(), model=ask.model_id())
+
+
+# ── Add account ───────────────────────────────────────────────────────────────
+
+def _add_page(request: Request, draft: add_account.Draft, refused: str = "") -> HTMLResponse:
+    return _more_page("add_account", "Add account", draft=draft, sources=add_account.SOURCES,
+                      benchmarks=add_account.BENCHMARKS, fields=add_account.FIELDS, max_name=add_account.MAX_NAME,
+                      ask_password=not auth.recently_confirmed(request), refused=refused)
+
+
+@router.get("/accounts/add", response_class=HTMLResponse)
+def add_account_page(request: Request, source: str = "") -> HTMLResponse:
+    known = {key for key, _label, _text in add_account.SOURCES}
+    return _add_page(request, add_account.Draft(source=source if source in known else "montrose"))
+
+
+@router.post("/accounts/add/montrose", response_class=HTMLResponse)
+def add_account_list(request: Request) -> HTMLResponse:
+    return _add_page(request, add_account.montrose_list(add_account.Draft(source="montrose"), fresh=True))
+
+
+@router.post("/accounts/add/read", response_class=HTMLResponse)
+async def add_account_read(request: Request) -> HTMLResponse:
+    """Read a screenshot or a file into rows to check. Nothing is stored."""
+    form = await request.form()
+    draft = add_account.Draft(source="photo" if form.get("source") == "photo" else "file")
+    limit = paper_web._MAX_UPLOAD_BYTES if draft.source == "photo" else add_account.MAX_FILE_BYTES
+    files = []
+    for upload in form.getlist("files"):
+        if isinstance(upload, str):
+            continue
+        raw = await upload.read(limit + 1)
+        if len(raw) > limit:
+            draft.fail("That file is too large.", f"At most {limit // (1024 * 1024)} MB each.")
+            return await run_in_threadpool(_add_page, request, draft)
+        if raw:
+            files.append((upload.filename or "", raw))
+    if not files:
+        draft.fail("Nothing was chosen.", "Choose a screenshot first." if draft.source == "photo"
+                   else "Choose a file first.")
+    elif draft.source == "photo":
+        draft = await run_in_threadpool(add_account.from_photos, draft, [raw for _name, raw in files])
+    else:
+        draft = await run_in_threadpool(add_account.from_file, draft, *files[0])
+    return await run_in_threadpool(_add_page, request, draft)
+
+
+@router.post("/accounts/add/create")
+async def add_account_create(request: Request) -> Response:
+    form = _strings(await request.form())
+    return await run_in_threadpool(_add_account, request, form)
+
+
+def _add_account(request: Request, form: dict[str, str]) -> Response:
+    draft = add_account.read_form(form)
+    asked = not auth.recently_confirmed(request)
+    refused = ""
+    if not draft.errors and asked:
+        refused = auth.check_password(request, form.get("password", ""))
+    if not draft.errors and not refused:
+        try:
+            slug, name, left_out = add_account.create(draft)
+        except Exception as exc:  # Montrose, a price or the disk: the page says what, the rows stay
+            draft.fail("The account was not added.", str(exc)[:300] or "Try again in a moment.")
+        else:
+            planning = paper_web._start_plan_job(slug)
+            said = f"{name} added" + (f" · left out: {'; '.join(left_out)[:300]}" if left_out else "") \
+                + (" · its plans are being written" if planning else "")
+            response = _go(f"{PREFIX}/portfolio?account={quote(slug)}&done={_say(said)}")
+            if asked:
+                auth.remember_confirmation(request, response)
+            return response
+    if draft.source == "montrose":
+        found = add_account.montrose_list(add_account.Draft())
+        draft.listed = found.listed
+    return _add_page(request, draft, refused)
+
+
+# ── Ask ───────────────────────────────────────────────────────────────────────
+
+def _ask_page(part: bool, thread: ask.Thread | None = None, about: str = "", selected: str = "",
+              question: str = "", problem: str = "", back: str = "") -> HTMLResponse:
+    """A page of its own, or with `part` only what the sheet on another page shows."""
+    if thread:
+        subject, about, changed = thread, thread.key, ask.changed(thread)
+    else:
+        subject = ask.resolve(about) if about else None
+        if about and subject is None:
+            problem, about = problem or "That is no longer in the app. You can still ask about anything else.", ""
+        subject, changed = subject or ask.Context("", suggestions=ask.GENERAL), None
+    asked = {m.question for m in thread.messages} if thread else set()
+    last = thread.messages[-1] if thread and thread.messages else None
+    context = dict(
+        thread=thread, subject=subject, key=about, selected=selected[:ask.MAX_SELECTED], question=question,
+        problem=problem, changed=changed, last=last, max_question=ask.MAX_QUESTION,
+        suggestions=[] if thread and thread.pending else [s for s in subject.suggestions if s not in asked][:3],
+        when=lambda at: today_view.when_text(at, datetime.now(timezone.utc)), cap=ask.cap(), part=part)
+    if part:
+        return render("ui/_ask.html", **context)
+    return _more_page("ask", "Ask", back=back or subject.href or MORE, **context)
+
+
+@router.get("/ask", response_class=HTMLResponse)
+def ask_page(about: str = "", selected: str = "", part: str = "") -> HTMLResponse:
+    return _ask_page(bool(part), about=about, selected=selected)
+
+
+@router.get("/ask/history", response_class=HTMLResponse)
+def ask_history(q: str = "") -> HTMLResponse:
+    q = q.strip()[:80]
+    return _more_page("ask_history", "Ask history", about="", q=q, rows=ask.history(q), any=ask.question_count(),
+                      when=lambda at: today_view.when_text(at, datetime.now(timezone.utc)))
+
+
+@router.get("/ask/{thread_id}", response_class=HTMLResponse)
+def ask_thread(thread_id: int, part: str = "") -> HTMLResponse:
+    thread = ask.load(thread_id)
+    if thread is None:
         raise HTTPException(status_code=404)
-    return _placeholder(page)
+    return _ask_page(bool(part), thread, back=f"{ask.PREFIX}/history")
 
 
-def _placeholder(key: str) -> HTMLResponse:
-    label = next(label for nav_key, label, _path, _icon in NAV if nav_key == key)
-    return render("ui/placeholder.html", active=key, title=label, page=PLACEHOLDERS[key])
+def _asked(thread_id: int, part: str) -> RedirectResponse:
+    return _go(f"{ask.PREFIX}/{thread_id}" + ("?part=1" if part else ""))
+
+
+@router.post("/ask")
+def ask_new(question: str = Form(""), about: str = Form(""), selected: str = Form(""), part: str = "") -> Response:
+    try:
+        return _asked(ask.ask(question, about, selected), part)
+    except ask.Refused as exc:
+        return _ask_page(bool(part), about=about, selected=selected, question=question, problem=str(exc))
+
+
+@router.post("/ask/{thread_id}")
+def ask_more(thread_id: int, question: str = Form(""), part: str = "") -> Response:
+    try:
+        return _asked(ask.ask(question, thread_id=thread_id), part)
+    except ask.Refused as exc:
+        thread = ask.load(thread_id)
+        if thread is None:
+            raise HTTPException(status_code=404) from exc
+        return _ask_page(bool(part), thread, question=question, problem=str(exc), back=f"{ask.PREFIX}/history")
+
+
+@router.post("/ask/{thread_id}/retry")
+def ask_retry(thread_id: int, part: str = "") -> Response:
+    try:
+        ask.retry(thread_id)
+    except ask.Refused as exc:
+        return _ask_page(bool(part), ask.load(thread_id), problem=str(exc), back=f"{ask.PREFIX}/history")
+    return _asked(thread_id, part)

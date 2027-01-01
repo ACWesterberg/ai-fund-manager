@@ -1,0 +1,17 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_icons.html" import icon %}
+{% block content %}
+<div class="narrow stack">
+  <p class="muted">Old books. They open on the old pages and never count in totals.</p>
+  {% if rows %}
+  <div class="card lab-rows">
+    {% for b in rows %}
+    <a class="more-row" href="{{ b.href }}"><span class="failure-icon calm">{{ icon("archive") }}</span>
+      <span class="order-text"><span class="row"><b>{{ b.name }}</b> <span class="tag outline inline">{{ b.pill }}</span></span>
+        <span class="sub">{{ b.kind }} · {{ b.period }}{% if b.change is not none %} · {{ b.change|change }}{% endif %}</span></span>{{ icon("chevron-right") }}</a>
+    {% endfor %}
+  </div>
+  {% else %}{{ ui.empty("Nothing archived", "Paused simulations and old paper books are listed here.") }}{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,29 @@
+{# The names the fund may choose from. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_icons.html" import icon %}
+{% block content %}
+<div class="narrow stack">
+  <form class="search" method="get" action="{{ ui_prefix }}/universe" role="search">
+    {% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
+    {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+    {{ icon("search") }}<input class="field" type="search" name="q" value="{{ q }}" placeholder="Name, ticker, sector or country" aria-label="Search the universe" autocomplete="off">
+  </form>
+  {% if missing %}{{ ui.warn_box("%s not classified in this list."|format("1 name is" if missing == 1 else "{:,} names are".format(missing)), "They can still be bought. The app looks the sector up when it can; a name it cannot place counts against no sector limit.") }}{% endif %}
+  <nav class="pills" aria-label="Filter">
+    <a class="pill" href="{{ ui_prefix }}/universe?q={{ q|urlencode }}"{% if show != "unclassified" %} aria-current="true"{% endif %}>All</a>
+    <a class="pill" href="{{ ui_prefix }}/universe?show=unclassified&amp;q={{ q|urlencode }}"{% if show == "unclassified" %} aria-current="true"{% endif %}>Not classified</a>
+  </nav>
+  <p class="sub muted">{% if q or show == "unclassified" %}{{ "{:,}".format(found) }} of {{ "{:,}".format(every) }} names{% else %}{{ "{:,}".format(every) }} names the AI fund may buy. The {{ top_n }} that score highest are shown to the model each week{% endif %}</p>
+  {% if rows %}
+  <div class="card lab-rows">
+    {% for n in rows %}
+    {% set inner %}<span class="order-text"><b>{{ n.name }}</b><span class="sub">{{ n.ticker }}{% if n.sector %} · {{ n.sector }}{% endif %}{% if n.country %} · {{ n.country }}{% endif %}{% if not n.sector %} · <span class="warn-line">not classified</span>{% endif %}</span></span>{% endset %}
+    {% if n.ticker in held %}<a class="more-row" href="{{ held[n.ticker] }}">{{ inner }}<span class="tag outline">held</span>{{ icon("chevron-right") }}</a>
+    {% else %}<div class="more-row">{{ inner }}</div>{% endif %}
+    {% endfor %}
+  </div>
+  {% else %}{{ ui.empty("No name matches", "Try part of the name, or the ticker without its ending.") }}{% endif %}
+  {% if more_url %}<p class="empty-action">{{ ui.button("Show more", "soft", href=more_url) }}</p>{% endif %}
+</div>
+{% endblock %}

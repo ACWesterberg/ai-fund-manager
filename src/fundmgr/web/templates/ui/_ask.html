@@ -1,0 +1,47 @@
+{# Ask, on its own page and inside the sheet another page opens. Everything here is
+   replaced as one piece, so the script needs to know nothing about a thread. #}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_icons.html" import icon %}
+{% set quote_text = thread.selected if thread else selected %}
+{% set messages = thread.messages if thread else [] %}
+{% set post_to = "/ui/ask/" ~ thread.id if thread else "/ui/ask" %}
+<div class="ask" data-ask-part{% if thread and thread.pending %} data-ask-pending="{{ post_to }}"{% endif %}>
+  {% if part %}
+  <div class="row-between ask-head"><h2 class="sheet-title" id="ask-title">Ask</h2>
+    <span class="row">{% if thread %}<a class="ctl" href="{{ post_to }}">Open as a page</a>{% endif %}<button class="icon-button soft" type="button" data-close-sheet aria-label="Close">{{ icon("close") }}</button></span></div>
+  {% endif %}
+  <div class="ask-body" data-ask-body>
+  {% if thread %}<p class="sub muted">Asked {{ when(thread.at) }}{% if thread.title %} · values as they were then{% endif %}</p>{% endif %}
+  {% if subject.title %}
+  <p class="ask-chip">{{ icon("spark", 16) }}<span><b>{{ subject.title }}</b>{% if subject.money %} · <b>{{ subject.money }}</b>{% endif %}{% if subject.line %} · {{ subject.line }}{% endif %}</span></p>
+  {% endif %}
+  {% if changed %}<p class="warn-line ask-changed">{% if changed.href %}Changed since: now {{ changed.line }} · <a href="{{ changed.href }}">Open {{ subject.title }} now</a>{% else %}This is no longer in the app. The values are the last ones known.{% endif %}</p>{% endif %}
+  {% if quote_text %}<blockquote class="ask-quote">{{ quote_text }}</blockquote>{% endif %}
+  {% for m in messages %}
+  <p class="ask-question">{{ m.question }}</p>
+  {% if m.status == "answered" %}
+  <div class="card ask-answer"><p class="prose-pre">{{ m.answer }}</p>
+    <p class="sub muted">Based on: {{ (m.based_on or ([subject.title] if subject.title and not m.beyond else []))|join("; ") or ("general knowledge, which may be old" if m.beyond else "today’s overview") }}{% if m.beyond and m.based_on %}; and general knowledge, which may be old{% endif %}</p></div>
+  {% elif m.status == "pending" %}
+  <p class="card ask-answer muted" role="status">Reading what the app has on this. It usually takes under a minute.</p>
+  {% elif m.id == last.id %}
+  <div class="warn-box ask-failed">{% if m.status == "capped" %}<p><b>Today’s {{ cap }} questions are used.</b> Your question is kept. New ones open at midnight.</p>
+    {% else %}<p><b>The model isn’t answering.</b> Your question is kept. Nothing else in the app is affected.</p>{% endif %}
+    <form method="post" action="{{ post_to }}/retry" data-ask-form>{{ ui.button("Retry", "dark", type="submit") }}</form></div>
+  {% else %}<p class="sub muted">This one got no answer.</p>{% endif %}
+  {% endfor %}
+  {% if problem %}<p class="field-error" role="alert">{{ icon("warn", 16) }} {{ problem }}</p>{% endif %}
+  {% if suggestions %}
+  <form class="ask-suggestions" method="post" action="{{ post_to }}" data-ask-form>
+    <input type="hidden" name="about" value="{{ key }}"><input type="hidden" name="selected" value="{{ selected }}">
+    {% for s in suggestions %}<button class="card" type="submit" name="question" value="{{ s }}">{{ s }}</button>{% endfor %}
+  </form>
+  {% endif %}
+  </div>
+  <form class="ask-input" method="post" action="{{ post_to }}" data-ask-form>
+    <input type="hidden" name="about" value="{{ key }}"><input type="hidden" name="selected" value="{{ selected }}">
+    <input class="field" name="question" value="{{ question }}" maxlength="{{ max_question }}" required autocomplete="off" aria-label="Your question" placeholder="{{ 'Ask a follow-up' if thread else ('Ask about this' if subject.title else 'Ask anything') }}" data-ask-field>
+    <button class="icon-button ask-send" type="submit" aria-label="Send"{% if thread and thread.pending %} disabled{% endif %}>{{ icon("send") }}</button>
+  </form>
+  <p class="sub muted lab-foot">Explains only. It never places orders or changes a plan</p>
+</div>

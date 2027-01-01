@@ -1,0 +1,22 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_icons.html" import icon %}
+{% block content %}
+<div class="narrow stack">
+  {% if any %}
+  <form class="search" method="get" action="{{ ui_prefix }}/ask/history" role="search">
+    {% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
+    {{ icon("search") }}<input class="field" type="search" name="q" value="{{ q }}" placeholder="Search your questions" aria-label="Search your questions" autocomplete="off">
+  </form>
+  {% endif %}
+  {{ ui.button("Ask anything", "soft", href=ask_url(), block=True) }}
+  {% if rows %}
+  <div class="card lab-rows">
+    {% for t in rows %}
+    <a class="more-row" href="{{ ask_url() }}/{{ t.id }}"><span class="order-text"><b>{{ t.question }}</b><span class="sub">{{ t.title or "Anything" }}{% if t.money %} · {{ t.money }}{% endif %} · {{ when(t.at) }}{% if t.messages|length > 1 %} · {{ t.messages|length }} questions{% endif %}{% if t.messages[-1].status in ("failed", "capped") %} · not answered{% endif %}</span></span>{{ icon("chevron-right") }}</a>
+    {% endfor %}
+  </div>
+  {% elif q %}{{ ui.empty("No question matches", "The search reads the questions, the answers and what they were about.") }}
+  {% else %}{{ ui.empty("No questions yet", "Tap Ask on any section, and the answer is kept here with the values it was about.") }}{% endif %}
+</div>
+{% endblock %}

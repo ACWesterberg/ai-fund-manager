@@ -1,0 +1,5 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block head %}{% if thread and thread.pending %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endif %}{% endblock %}
+{% block band_ask %}<a class="icon-button" href="{{ ask_url() }}/history" aria-label="Ask history">{{ icon("clock") }}</a>{% endblock %}
+{% block content %}<div class="narrow" data-ask-home>{% include "ui/_ask.html" %}</div>{% endblock %}

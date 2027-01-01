@@ -21,7 +21,7 @@
 {% block content %}
 {% if empty %}
 {% call ui.empty("No real holdings yet", "Add an account from Montrose, a file, a screenshot or by hand.") %}
-<p class="empty-action">{{ ui.button("Add holdings", "primary", href="/accounts") }}</p>
+<p class="empty-action">{{ ui.button("Add holdings", "primary", href=ui_prefix ~ "/accounts/add") }}</p>
 {% endcall %}
 {% else %}
 {% if problems %}<div class="stack shared-problems">{% for p in problems %}{{ ui.warn_box(p.title, "· " ~ p.sub) }}{% endfor %}</div>{% endif %}
@@ -37,7 +37,7 @@
     {% if c.holdings %}<div class="holding-rows">{% for h in c.holdings %}{{ ui.holding_row(h, old_day) }}{% endfor %}</div>
     {% else %}<p class="sub muted">Nothing held. The whole value is cash.</p>{% endif %}
     <div class="row-between book-foot">
-      <span class="sub muted">Cash {{ c.cash|money }}</span>
+      <span class="row sub muted">Cash {{ c.cash|money }} {{ ui.ask("book:" ~ c.book.key, c.book.label) }}</span>
       {% if c.more %}{{ ui.link("All " ~ (c.holdings|length + c.more) ~ " holdings", holdings_url(c.book.key)) }}{% endif %}
     </div>
   </section>
@@ -45,7 +45,7 @@
 </div>
 {{ ui.link("Every holding, with filters", holdings_url()) }}
 {% endif %}
-{% if paper %}<div class="card dashed paper-line"><span class="row">{{ ui.money_tag("paper") }} <span class="sub muted">{{ paper }}</span></span>{{ ui.link("Open", "/paper") }}</div>{% endif %}
+{% if paper %}<div class="card dashed paper-line"><span class="row">{{ ui.money_tag("paper") }} <span class="sub muted">{{ paper }}</span></span>{{ ui.link("Archive", ui_prefix ~ "/archive") }}</div>{% endif %}
 {% endblock %}
 
 {% block toast %}

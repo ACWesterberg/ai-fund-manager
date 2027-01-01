@@ -69,3 +69,11 @@ def authenticated_dashboard_tests(monkeypatch):
         original(self, *args, **kwargs)
 
     monkeypatch.setattr(TestClient, "__init__", init)
+
+
+@pytest.fixture(autouse=True)
+def own_ask_history(tmp_path, monkeypatch):
+    """Questions land in a file of the test's own, and no account list is remembered."""
+    from fundmgr.web import add_account, ask
+    monkeypatch.setattr(ask, "DB_PATH", tmp_path / "ask" / "ask.db")
+    monkeypatch.setattr(add_account, "_listed", None)

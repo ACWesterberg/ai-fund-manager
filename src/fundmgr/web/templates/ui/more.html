@@ -1,0 +1,16 @@
+{# More: the pages that are looked up now and then, one row each. #}
+{% extends "ui/main.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  <nav class="card lab-rows" aria-label="More pages">
+    {% for icon_name, label, sub, href in rows %}
+    <a class="more-row" href="{{ href }}"><span class="failure-icon calm">{{ icon(icon_name) }}</span>
+      <span class="order-text"><b>{{ label }}</b><span class="sub">{{ sub }}</span></span>{{ icon("chevron-right") }}</a>
+    {% endfor %}
+  </nav>
+  <form class="more-out" method="post" action="/logout">
+    <button class="more-row" type="submit"><span class="failure-icon calm">{{ icon("logout") }}</span><b>Log out</b></button>
+  </form>
+</div>
+{% endblock %}

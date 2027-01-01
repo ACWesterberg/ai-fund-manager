@@ -1,0 +1,36 @@
+{# What the model is told every week: read here, changed in the repository. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% macro guide(g, title) %}
+<details class="card guide"{% if g.state == "on" %} open{% endif %}>
+  <summary class="row-between"><span class="order-text"><b>{{ title }}</b><span class="sub muted">{{ g.sub }}</span></span><span class="tag {{ 'real' if g.state == 'on' else 'outline' }}">{{ g.state }}</span></summary>
+  <p class="plan-text prose-pre">{{ g.text }}</p>
+</details>
+{% endmacro %}
+{% block content %}
+<div class="narrow stack">
+  <section class="stack"><h2 class="heading">Optimised guidance</h2>
+    {% if guidance.current %}{{ guide(guidance.current, "In the prompt now") }}
+    {% else %}<div class="card guide"><div class="row-between"><b>No guidance in the prompt</b><span class="tag outline">off</span></div>
+      <p class="sub muted">The weekly run uses the mandate, the limits and the lessons only.</p></div>{% endif %}
+    {% for g in guidance.candidates %}{{ guide(g, "Candidate, not used") }}{% endfor %}
+    {% for g in guidance.history %}{{ guide(g, "Earlier guidance") }}{% endfor %}
+  </section>
+  {% if mandate %}
+  <section class="stack"><h2 class="heading">Mandate</h2>
+    <p class="sub muted">{{ mandate.title }}</p>
+    {% if mandate.intro|striptags|trim %}<div class="card prose">{{ mandate.intro }}</div>{% endif %}
+    {% if mandate.kill %}
+    <h2 class="heading">Kill criteria</h2>
+    <p class="sub muted">{{ mandate.kill_title }}</p>
+    <ul class="card lab-rows kill-rows">{% for k in mandate.kill %}<li>{{ k }}</li>{% endfor %}</ul>
+    {% endif %}
+    <h2 class="heading">The rest of the mandate</h2>
+    <div class="card lab-rows">
+      {% for title, body in mandate.sections %}<details class="guide-part"><summary>{{ title }}</summary><div class="prose">{{ body }}</div></details>{% endfor %}
+    </div>
+  </section>
+  {% else %}{{ ui.empty("The mandate could not be read", "Its file is missing from the server.") }}{% endif %}
+  <p class="sub muted">Read only. The mandate is the file {{ mandate.filename if mandate else "mandate.md" }} in the repository, and changes through a deploy, so running experiments keep the text they were started with.</p>
+</div>
+{% endblock %}

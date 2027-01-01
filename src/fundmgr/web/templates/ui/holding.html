@@ -50,7 +50,7 @@
 
     <section class="holding-chart" aria-labelledby="chart-title">
       <div class="row-between"><h2 class="heading" id="chart-title">{{ ranges[since][1] }}</h2>
-        <form method="get" action="{{ holding_url(h.book.key, h.ticker) }}">
+        <form method="get" action="{{ holding_url(h.book.key, h.ticker) }}">{% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
           {% set options = [] %}{% for key in ranges %}{% set _ = options.append((key, key)) %}{% endfor %}
           {{ ui.select("since", "Period", options, since) }}<noscript><button class="ctl" type="submit">Show</button></noscript>
         </form></div>
@@ -72,7 +72,7 @@
     <section class="holding-owed stack" aria-labelledby="owed-title">
       {% set first = open_items[0] %}{% set s = first.sheet %}
       <h2 class="heading" id="owed-title">{{ "Owed" if first["item"].is_order else "Open" }}</h2>
-      {{ ui.insight(s.title, first.line) }}
+      {{ ui.insight(s.title, first.line, ask_href=ask_url("item:" ~ s.id)) }}
       {% if s.warn %}{{ ui.warn_box(s.warn.first, s.warn.rest) }}{% endif %}
       {% if s.headlines %}<ul class="headlines">{% for line in s.headlines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
       {% if s.waiting %}<div class="card"><b class="row-title">{{ s.waiting.title }}</b><p class="muted">{{ s.waiting.text }}</p></div>{% endif %}
@@ -85,7 +85,7 @@
     {% endif %}
 
     <section class="holding-plan stack" aria-labelledby="plan-title">
-      <h2 class="heading" id="plan-title">{{ "Levels" if is_fund else "Plan" }}</h2>
+      <div class="row-between"><h2 class="heading" id="plan-title">{{ "Levels" if is_fund else "Plan" }}</h2>{{ ui.ask("holding:" ~ h.book.key ~ ":" ~ h.ticker, "the plan") }}</div>
       {% if writing %}<div class="card"><b class="row-title">The AI is writing the plan</b><p class="muted">It takes a minute or two. This page updates by itself.</p></div>
       {% elif not h.has_plan and not is_fund %}
       {% call ui.empty("No plan yet", "Without a target and a floor the app can’t tell you when to act.") %}

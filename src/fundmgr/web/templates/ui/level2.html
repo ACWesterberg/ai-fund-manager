@@ -9,7 +9,7 @@
 <div class="band-bar">
   {% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Back">{{ icon("back") }}</a>{% endblock %}
   {% block band_title %}<h1 class="title-centre">{{ title }}</h1>{% endblock %}
-  <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
+  {% block band_ask %}{% if about is defined and about is not none %}<a class="icon-button" href="{{ ask_url(about) }}" data-ask aria-label="Ask">{{ icon("chat") }}</a>{% endif %}{% endblock %}
 </div>
 {% block band_extra %}{% endblock %}
 {% endblock %}

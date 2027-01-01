@@ -1,0 +1,84 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% from "ui/_icons.html" import icon %}
+{% block band_back %}<a class="icon-button" href="{{ back }}" aria-label="Close">{{ icon("close") }}</a>{% endblock %}
+{% macro error(text, id) %}{% if text %}<p class="field-error" id="{{ id }}">{{ icon("warn", 16) }} {{ text }}</p>{% endif %}{% endmacro %}
+{% block content %}
+{% set base = ui_prefix ~ "/accounts/add" %}
+<div class="narrow stack">
+  <section class="stack"><h2 class="heading">Where the holdings come from</h2>
+    {% for key, label, text in sources %}
+    <a class="card choice source" href="{{ base }}?source={{ key }}"{% if key == draft.source %} aria-current="true"{% endif %}><span class="radio-dot" aria-hidden="true"></span><span class="order-text"><b>{{ label }}</b><span class="sub">{{ text }}</span></span></a>
+    {% endfor %}
+  </section>
+  {% if draft.problem %}<div role="alert">{{ ui.warn_box(draft.problem_title, draft.problem) }}</div>{% endif %}
+  {% if not draft.ready %}
+    {% if draft.source == "montrose" %}
+    <form class="stack" method="post" action="{{ base }}/montrose">
+      <p class="sub muted">Asks Montrose which accounts your login can see. Nothing is added yet.</p>
+      {{ ui.button("List my accounts", "dark", type="submit", block=True, tall=True) }}
+    </form>
+    {% else %}
+    <form class="stack" method="post" action="{{ base }}/read" enctype="multipart/form-data">
+      <input type="hidden" name="source" value="{{ draft.source }}">
+      {% if draft.source == "photo" %}
+      <label class="field-label" for="f-files">Screenshots of the holdings list</label>
+      <input class="field file" id="f-files" type="file" name="files" accept="image/*" multiple required>
+      <p class="sub muted">The images are sent to OpenAI to be read. They are not kept.</p>
+      {% else %}
+      <label class="field-label" for="f-files">The exported file</label>
+      <input class="field file" id="f-files" type="file" name="files" accept=".csv,.json,.txt,text/csv,application/json" required>
+      <p class="sub muted">An Excel sheet has to be saved as CSV first. Average cost must be in SEK.</p>
+      {% endif %}
+      {{ ui.button("Read it", "dark", type="submit", block=True, tall=True) }}
+      <p class="sub muted lab-foot">You check every row before anything is added</p>
+    </form>
+    {% endif %}
+  {% else %}
+  <form class="stack" method="post" action="{{ base }}/create">
+    <input type="hidden" name="source" value="{{ draft.source }}">
+    {% if draft.source == "montrose" %}
+    <fieldset class="stack"><legend class="heading">Account</legend>
+      {% for a in draft.listed %}
+      {% set off = a.linked_slug or a.is_fund %}
+      <label class="card choice{% if off %} off{% endif %}"><input type="radio" name="montrose_account" value="{{ a.name }}"{% if off %} disabled{% elif a.name == draft.account %} checked{% endif %}>
+        <span class="order-text"><b>{{ a.name }}</b><span class="sub">{% if a.is_fund %}run by the AI fund{% elif a.linked_slug %}already added{% else %}{{ a.type or "account" }}{% if a.positions is not none %} · {{ a.positions }} {{ "holding" if a.positions == 1 else "holdings" }}{% endif %}{% if a.value_sek is not none %} · {{ a.value_sek|money }} SEK{% endif %}{% endif %}</span></span></label>
+      {% endfor %}
+      {{ error(draft.errors.account, "account-error") }}
+    </fieldset>
+    {% else %}
+    <section class="stack"><h2 class="heading">What was read</h2>
+      {% for w in draft.warnings %}<p class="sub warn-line">{{ w }}</p>{% endfor %}
+      {{ error(draft.errors.rows, "rows-error") }}
+      {% set labels = {"name": "Name", "ticker": "Ticker (Yahoo)", "shares": "Shares", "cost": "Average cost, SEK"} %}
+      {% for row in draft.rows %}{% set i = loop.index0 %}
+      <fieldset class="card read-row"><legend class="sr-only">Row {{ loop.index }}</legend>
+        <label class="read-keep"><input type="checkbox" name="r{{ i }}_keep"{% if row.keep %} checked{% endif %}> Add this one</label>
+        <input type="hidden" name="r{{ i }}_isin" value="{{ row.isin }}">
+        <div class="read-fields">{% for f in ("name", "ticker", "shares", "cost") %}
+          <label class="field-label">{{ labels[f] }}<input class="field" name="r{{ i }}_{{ f }}" value="{{ row[f] }}" autocomplete="off"{% if f in ("shares", "cost") %} inputmode="decimal"{% endif %}></label>{% endfor %}</div>
+        {% if row.error %}<p class="field-error">{{ icon("warn", 16) }} {{ row.error }}</p>{% elif row.note %}<p class="sub warn-line">{{ row.note }}</p>{% endif %}
+      </fieldset>
+      {% endfor %}
+      <label class="field-label" for="f-cash">Cash, SEK</label>
+      <input class="field" id="f-cash" name="cash" value="{{ draft.cash }}" inputmode="decimal" autocomplete="off">
+      {{ error(draft.errors.cash, "cash-error") }}
+    </section>
+    {% endif %}
+    <div><label class="field-label" for="f-name">Name{% if draft.source == "montrose" %} (empty keeps Montrose’s){% endif %}</label>
+      <input class="field" id="f-name" name="name" value="{{ draft.name }}" maxlength="{{ max_name }}" autocomplete="off"{% if draft.errors.name %} aria-invalid="true" aria-describedby="name-error"{% endif %}>
+      {{ error(draft.errors.name, "name-error") }}
+      <label class="field-label" for="f-benchmark">Benchmark</label>
+      <select class="field" id="f-benchmark" name="benchmark">{% for key, label in benchmarks %}<option value="{{ key }}"{% if key == draft.benchmark %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="card guide"><p>{{ ui.money_tag("real", inline=True) }} <span class="sub">A broker account is real money.{% if ask_password %} Adding it asks for your password.{% endif %} The AI then writes a plan for each holding, which costs one model call.</span></p>
+      {% if ask_password %}
+      <label class="field-label" for="f-password">Password</label>
+      <input class="field" id="f-password" name="password" type="password" autocomplete="current-password"{% if refused %} autofocus aria-invalid="true" aria-describedby="password-error"{% endif %}>
+      {{ error(refused, "password-error") }}
+      {% endif %}</div>
+    {{ ui.button("Add account", "dark", type="submit", block=True, tall=True) }}
+    <p class="sub muted lab-foot">Nothing is bought or sold</p>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

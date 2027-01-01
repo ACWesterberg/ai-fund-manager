@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="narrow evidence-page">
-  <p class="row evidence-label">{{ ui.money_tag("paper") }} <span class="sub muted">the yardstick for the AI fund</span></p>
+  <p class="row evidence-label">{{ ui.money_tag("paper") }} <span class="sub muted">the yardstick for the AI fund</span>{{ ui.ask("baseline", "the baseline") }}</p>
   {% if not base %}
   {% call ui.empty("Not open yet", "The first weekday check opens this book with 100,000 SEK of paper money and buys what the rules pick.") %}{% endcall %}
   {% else %}

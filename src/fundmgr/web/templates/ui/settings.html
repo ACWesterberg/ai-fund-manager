@@ -1,0 +1,20 @@
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  <section class="stack"><h2 class="heading">Signing in</h2>
+    <dl class="card facts settings-facts">
+      <div><dt>Stays signed in</dt><dd>{{ days }} days</dd></div>
+      <div><dt>Password asked again</dt><dd>after {{ minutes }} minutes, before anything that touches real money</dd></div>
+    </dl></section>
+  <section class="stack"><h2 class="heading">Ask</h2>
+    <dl class="card facts settings-facts">
+      <div><dt>Questions today</dt><dd>{{ used }} of {{ cap }}</dd></div>
+      <div><dt>Model</dt><dd>{{ model }}, the same as the fund</dd></div>
+    </dl></section>
+  <section class="stack"><h2 class="heading">Look</h2>
+    <dl class="card facts settings-facts"><div><dt>Theme</dt><dd>follows the system</dd></div></dl></section>
+  {{ ui.button("Open the old dashboard", "soft", href="/", block=True) }}
+  <form method="post" action="/logout">{{ ui.button("Log out", "soft", type="submit", block=True) }}</form>
+</div>
+{% endblock %}

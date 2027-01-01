@@ -64,7 +64,8 @@
     <h2 class="sheet-title" id="{{ uid }}-title"{% if closable %} tabindex="-1" autofocus{% endif %}>{{ s.title }}</h2>
     {% if s.sub %}<p class="sub muted">{{ s.sub }}</p>{% endif %}
   </div>
-  {% if closable %}<a class="icon-button soft" href="{{ today_url(view) }}" data-close-item aria-label="Close">{{ icon("close") }}</a>{% endif %}
+  <a class="icon-button soft" href="{{ ask_url("item:" ~ s.id) }}" data-ask aria-label="Ask about this">{{ icon("chat") }}</a>
+{% if closable %}<a class="icon-button soft" href="{{ today_url(view) }}" data-close-item aria-label="Close">{{ icon("close") }}</a>{% endif %}
 </div>
 {% if s.warn %}{{ ui.warn_box(s.warn.first, s.warn.rest) }}{% endif %}
 {% if s.waiting %}<div class="card"><b class="row-title">{{ s.waiting.title }}</b><p class="muted">{{ s.waiting.text }}</p></div>{% endif %}

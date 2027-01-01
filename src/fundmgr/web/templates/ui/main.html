@@ -10,11 +10,10 @@
 <div class="band-main">
   <div class="band-bar">
     <a class="icon-button band-menu" href="{{ ui_prefix }}/more" aria-label="Menu">{{ icon("grid") }}</a>
-    {# Today fills the switcher in; on a page whose slice is not built yet it is shown
-       in place but cannot be pressed. Ask arrives with slice 6. #}
-    {% block switcher %}<button class="switcher" type="button" disabled>All accounts {{ icon("chevron-down", 16) }}</button>{% endblock %}
+    {# Only a page that shows one account at a time has a switcher. #}
+    {% block switcher %}<span class="band-place"></span>{% endblock %}
     <span class="band-side">{% block meta_side %}{{ self.meta() }}{% endblock %}</span>
-    <button class="icon-button" type="button" aria-label="Ask" disabled>{{ icon("chat") }}</button>
+    {% block band_ask %}{% if about is defined and about is not none %}<a class="icon-button" href="{{ ask_url(about) }}" data-ask aria-label="Ask">{{ icon("chat") }}</a>{% endif %}{% endblock %}
   </div>
   <div class="band-head">
     <h1 class="title">{{ title }}</h1>

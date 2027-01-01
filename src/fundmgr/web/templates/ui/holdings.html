@@ -6,7 +6,7 @@
     {% for key, label in filters %}<a href="{{ holdings_url(book, key, sector) }}" aria-pressed="{{ 'true' if key == show else 'false' }}">{{ label }}</a>{% endfor %}
   </nav>
   <form class="filter-row" method="get" action="{{ ui_prefix }}/holdings">
-    <input type="hidden" name="show" value="{{ show }}">
+    <input type="hidden" name="show" value="{{ show }}">{% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
     {% set books = [("", "All accounts")] %}{% for b in view.books %}{% set _ = books.append((b.key, b.label)) %}{% endfor %}
     {{ ui.select("book", "Account", books, book) }}
     {% set classes = [("", "All sectors")] %}{% for s in sectors %}{% set _ = classes.append((s, s)) %}{% endfor %}

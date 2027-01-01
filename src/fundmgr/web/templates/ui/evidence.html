@@ -5,7 +5,6 @@
 {% from "ui/_chart.html" import compare_chart %}
 
 {% block meta %}{{ meta }}{% endblock %}
-{% block switcher %}<span class="band-place"></span>{% endblock %}
 
 {% block band_extra %}
 <section class="band-extra evidence-verdict" aria-labelledby="verdict">
@@ -20,7 +19,7 @@
 {% block content %}
 <div class="evidence">
   <section class="evidence-main" aria-label="Fund, rules and index">
-    <p class="row evidence-label"><span class="tag outline">descriptive evidence only</span> <span class="sub muted">no promotion from here</span></p>
+    <p class="row evidence-label"><span class="tag outline">descriptive evidence only</span> <span class="sub muted">no promotion from here</span>{{ ui.ask("comparison", "the fund against its rules") }}</p>
     {% if compared %}
     {{ compare_chart(compared.chart, "compare") }}
     <p class="sub muted chart-note">{{ compared.line }}. To {{ compared.end|day }}, when the AI fund was last valued.</p>

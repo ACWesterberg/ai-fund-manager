@@ -675,6 +675,113 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
 .mix-slide.unset input::-webkit-slider-thumb { border-color: var(--line-strong); }
 .mix-slide.unset input::-moz-range-thumb { border-color: var(--line-strong); }
 .mix-set.too-much [data-total] { color: var(--warn); font-weight: 600; }
+/* ── More and its pages ───────────────────────────────────────────────────── */
+.more-row {
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 64px; padding: var(--space-2) 0;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none;
+}
+.more-row + .more-row { border-top: 1px solid var(--line); }
+.more-row b { font-weight: 600; overflow-wrap: anywhere; }
+.more-row .order-text { flex: 1; }
+.more-row > .icon { flex: none; color: var(--ink-muted); }
+.more-row .failure-icon { border-radius: var(--radius-tag); }
+.more-row .sub { color: var(--ink-muted); }
+.more-row .sub .warn-line { display: inline; color: var(--warn); font: inherit; }
+.stack > section + section { margin-top: var(--space-4); }
+.stack > section > .heading:not(:first-child) { margin-top: var(--space-4); }
+.more-out { padding: 0 var(--space-4); }
+.more-out .more-row { cursor: pointer; }
+.more-amount { flex: none; font-weight: 600; white-space: nowrap; }
+.day-label { margin: var(--space-3) 0 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+.pills { display: flex; gap: var(--space-2); overflow-x: auto; margin: 0 calc(-1 * var(--space-1)); padding: 2px var(--space-1); scrollbar-width: none; }
+.pill {
+  display: inline-flex; align-items: center; flex: none; min-height: var(--touch-target); padding: 0 var(--space-4);
+  border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none;
+}
+.pill[aria-current] { background: var(--tile); color: var(--on-tile); box-shadow: none; }
+.search { position: relative; }
+.search .icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
+.search .field { margin-top: 0; padding-left: 42px; }
+.guide { display: block; }
+.guide summary, .guide-part summary { cursor: pointer; list-style: none; }
+.guide summary::-webkit-details-marker, .guide-part summary::-webkit-details-marker { display: none; }
+.guide .order-text { flex: 1; }
+.guide .tag { flex: none; }
+.prose-pre { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.guide .prose-pre { margin-top: var(--space-3); }
+.guide-part { padding: var(--space-3) 0; }
+.guide-part + .guide-part { border-top: 1px solid var(--line); }
+.guide-part summary { font-weight: 600; min-height: 24px; }
+.prose { overflow-wrap: anywhere; }
+.prose h3, .prose h4 { margin: var(--space-3) 0 var(--space-1); font-size: 14px; line-height: 20px; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.guide-part .prose { margin-top: var(--space-2); }
+.prose p { margin: var(--space-2) 0; }
+.prose ul, .prose ol { margin: var(--space-2) 0; padding-left: 20px; }
+.prose li + li { margin-top: var(--space-1); }
+.prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; }
+.prose th, .prose td { padding: var(--space-1) var(--space-3) var(--space-1) 0; text-align: left; vertical-align: top; }
+.kill-rows { list-style: none; }
+.kill-rows li { padding: var(--space-3) 0; overflow-wrap: anywhere; }
+.kill-rows li + li { border-top: 1px solid var(--line); }
+.settings-facts > div { padding: var(--space-2) 0; }
+.settings-facts > div + div { border-top: 1px solid var(--line); }
+.settings-facts dt { flex: none; }
+.choice.source { color: inherit; text-decoration: none; }
+.radio-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong); }
+.source[aria-current] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.source[aria-current] .radio-dot { box-shadow: inset 0 0 0 6px var(--accent); }
+.choice.off { opacity: .6; cursor: default; }
+fieldset.stack, .read-row { border-width: 1px; min-width: 0; margin: 0; }
+fieldset.stack { padding: 0; border: 0; }
+.field.file { height: auto; padding: 10px 14px; }
+.read-keep { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; font-weight: 600; }
+.read-keep input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.read-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-3); }
+.read-row:has(.read-keep input:not(:checked)) .read-fields { opacity: .5; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── Ask: the quiet button everywhere, and the sheet it opens ─────────────── */
+.ask-button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; border-radius: 50%; color: var(--ink-muted);
+}
+.ask-button::before { content: ""; position: absolute; inset: -6px; }
+.ask-button:hover { background: var(--soft); color: var(--ink); }
+.evidence-label .ask-button, .lab-meta .ask-button { margin: -6px 0 -6px auto; }
+.book-foot .ask-button { margin: -6px 0; }
+.lesson-head { display: flex; align-items: flex-start; gap: var(--space-2); }
+.lesson-head .lesson-body { flex: 1; min-width: 0; }
+.lesson-head .ask-button { margin: -4px -6px 0 0; }
+.ask, .ask-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.ask p { margin: 0; }
+.ask-chip {
+  display: flex; align-items: center; gap: var(--space-2); align-self: flex-start; max-width: 100%;
+  padding: 10px 14px; border-radius: var(--radius-control); background: var(--insight); color: var(--on-insight); font-size: 13px; line-height: 18px;
+}
+.ask-chip .icon { flex: none; }
+.ask-chip span { min-width: 0; overflow-wrap: anywhere; }
+.ask-changed a { color: inherit; font-weight: 600; }
+.ask-quote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--line-strong); color: var(--ink-muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.ask .ask-question {
+  align-self: flex-end; max-width: 85%; padding: 10px 14px; overflow-wrap: anywhere;
+  border-radius: 18px 18px 4px 18px; background: var(--tile); color: var(--on-tile);
+}
+.ask-answer .sub { margin-top: var(--space-2); }
+.ask-failed form { margin-top: var(--space-3); }
+.ask-suggestions { display: flex; flex-direction: column; gap: var(--space-2); }
+.ask-suggestions button { width: 100%; min-height: var(--touch-target); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ask-input { display: flex; align-items: center; gap: var(--space-2); }
+.ask-input .field { flex: 1; min-width: 0; margin: 0; }
+.ask-send { flex: none; background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.ask-send:disabled { opacity: .5; }
+.ask-pick {
+  position: absolute; z-index: 30; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px;
+  border: 0; border-radius: var(--radius-pill); background: var(--tile); color: var(--on-tile); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+
 [hidden] { display: none !important; }
 
 /* ── Desktop: left rail, wider band, right panel ──────────────────────────────
@@ -714,6 +821,13 @@ dialog.item-sheet:not(:modal), dialog.confirm-sheet:not(:modal) { position: fixe
   .portfolio-total { padding: 0; }
   dialog.bottom-sheet { margin: auto; border-radius: 28px; }
   dialog.bottom-sheet .sheet-handle { display: none; }
+  /* Ask stays beside the page it is about, which can still be read and scrolled. */
+  dialog.ask-sheet {
+    position: fixed; inset: 0 0 0 auto; z-index: 20; width: 400px; max-width: none; height: 100vh; max-height: none;
+    margin: 0; padding: var(--space-6) var(--space-5); border-left: 1px solid var(--line); border-radius: 0;
+  }
+  .ask-sheet .ask { min-height: 100%; }
+  .ask-sheet .ask-body { flex: 1; }
 }
 @media (min-width: 1280px) {
   .sheet.with-panel { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: var(--space-6); }

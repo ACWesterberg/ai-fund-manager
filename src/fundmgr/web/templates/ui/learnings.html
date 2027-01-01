@@ -5,6 +5,7 @@
 {% macro lesson_cards() %}
 {% if kinds|length > 2 and (rows|length > 4 or category) %}
 <form class="filter-row" method="get">
+  {% if account %}<input type="hidden" name="account" value="{{ account }}">{% endif %}
   {% if retired %}<input type="hidden" name="show" value="retired">{% endif %}
   {{ ui.select("category", "Kind of lesson", kinds, category) }}
   <noscript><button class="ctl" type="submit">Show</button></noscript>
@@ -13,7 +14,7 @@
 <div class="stack">
   {% for l in rows %}
   <article class="card lesson">
-    <p class="lesson-body">{{ l.body }}</p>
+    <div class="lesson-head"><p class="lesson-body">{{ l.body }}</p>{{ ui.ask(lesson_key(l.body), "this lesson") }}</div>
     <p class="sub muted">{{ (l.by or l.label)|first_upper }} {{ "on" if retired else "· in force since" }} {{ l.since|date }}{% if l.since.year != this_year %} {{ l.since.year }}{% endif %}{% if l.runs %} · from {{ l.runs }} run{{ "" if l.runs == 1 else "s" }}{% endif %}</p>
     {% if not retired and not l.in_prompt %}<p class="sub">Not in the prompt right now: there is only room for {{ learned.in_prompt }}.</p>{% endif %}
   </article>

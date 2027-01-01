@@ -1,5 +1,5 @@
-// Behaviour shared by the redesigned pages: bottom sheets and toasts.
-// Text is always set with textContent, never as HTML.
+// Behaviour shared by the redesigned pages: bottom sheets, toasts and Ask.
+// Text is always set with textContent; only Ask inserts HTML, and only our own pages.
 (function () {
   "use strict";
 
@@ -98,6 +98,141 @@
       form.removeAttribute("aria-busy");
     });
   });
+
+  // Ask opens beside the page it is about. The server sends the whole inside of the
+  // sheet after every step; without JavaScript the same links open it as a page.
+  var askSheet = null, askTimer = null, askTurn = 0;
+  var roomy = window.matchMedia("(min-width: 900px)");
+
+  function asPart(address) {
+    var url = new URL(address, window.location.href);
+    url.searchParams.set("part", "1");
+    return url.toString();
+  }
+  function watchAsk(home) {
+    clearTimeout(askTimer);
+    var part = home.querySelector("[data-ask-pending]");
+    if (!part || (home === askSheet && !askSheet.open)) return;
+    askTimer = setTimeout(function () { loadAsk(home, part.getAttribute("data-ask-pending"), null, true); }, 1500);
+  }
+  // A question typed while an answer is on its way survives the refresh.
+  function fillAsk(home, html, quiet) {
+    var field = home.querySelector("[data-ask-field]");
+    var typed = field && quiet ? field.value : "", focused = document.activeElement === field;
+    // The fragment is our own template, escaped by the server.
+    var inside = new DOMParser().parseFromString(html, "text/html").querySelector("[data-ask-part]");
+    if (!inside) throw new Error("not an Ask page");
+    home.querySelectorAll("[data-ask-part]").forEach(function (old) { old.remove(); });
+    home.appendChild(inside);
+    field = home.querySelector("[data-ask-field]");
+    if (typed) field.value = typed;
+    if (focused || (!quiet && home === askSheet && roomy.matches)) field.focus();
+    if (home === askSheet && !quiet) home.scrollTop = inside.querySelector(".ask-question") ? home.scrollHeight : 0;
+    watchAsk(home);
+  }
+  function loadAsk(home, address, body, quiet, failed) {
+    var turn = ++askTurn;
+    clearTimeout(askTimer);
+    return fetch(asPart(address), body ? { method: "POST", body: body } : {}).then(function (response) {
+      // Signed out: the login page answers instead, so let the browser go there.
+      if (!response.ok || response.url.indexOf("/login") > -1) throw new Error("no answer");
+      return response.text();
+    }).then(function (html) {
+      if (turn === askTurn) fillAsk(home, html, quiet);
+    }).catch(function () {
+      if (turn !== askTurn) return;
+      if (failed) failed();
+      else if (quiet) watchAsk(home);
+    });
+  }
+  function openAsk(address) {
+    if (!askSheet) {
+      askSheet = document.createElement("dialog");
+      askSheet.className = "bottom-sheet ask-sheet";
+      askSheet.setAttribute("aria-label", "Ask");
+      var handle = document.createElement("div");
+      handle.className = "sheet-handle";
+      handle.setAttribute("aria-hidden", "true");
+      askSheet.appendChild(handle);
+      askSheet.addEventListener("close", function () { clearTimeout(askTimer); askTurn++; });
+      document.body.appendChild(askSheet);
+    }
+    loadAsk(askSheet, address, null, false, function () { window.location.href = address; }).then(function () {
+      if (askSheet.open || !askSheet.querySelector("[data-ask-part]")) return;
+      // Under an open modal sheet a plain one could not be reached.
+      if (roomy.matches && !document.querySelector("dialog:modal")) askSheet.show();
+      else askSheet.showModal();
+      var field = askSheet.querySelector("[data-ask-field]");
+      if (roomy.matches) field.focus(); else field.blur();
+      watchAsk(askSheet);
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest("a[data-ask]");
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (typeof HTMLDialogElement.prototype.showModal !== "function") return;
+    event.preventDefault();
+    openAsk(link.href);
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && askSheet && askSheet.open && !askSheet.matches(":modal")) askSheet.close();
+  });
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !form.matches("[data-ask-form]")) return;
+    event.preventDefault();
+    var body = new URLSearchParams(new FormData(form));
+    if (event.submitter && event.submitter.name) body.set(event.submitter.name, event.submitter.value);
+    loadAsk(form.closest("[data-ask-home]") || askSheet, form.action, body, false, function () {
+      form.removeAttribute("aria-busy");
+      window.showToast("Could not reach the app. Your question is still here.");
+    });
+  });
+  var askHome = document.querySelector("[data-ask-home]");
+  if (askHome) watchAsk(askHome);
+
+  // Selected text can be asked about, with a mouse; a phone has its own menu there.
+  var pickButton = null;
+  function dropPick() { if (pickButton) { pickButton.remove(); pickButton = null; } }
+  function askAddress(node) {
+    var spot = node.nodeType === 1 ? node : node.parentElement;
+    for (; spot && !spot.matches(".sheet, .sheet-main, .sheet-panel, body"); spot = spot.parentElement) {
+      var links = spot.querySelectorAll("a[data-ask]");
+      if (links.length === 1) return links[0].href;
+      if (links.length) break;
+    }
+    var band = document.querySelector(".band a[data-ask]");
+    return band && band.href;
+  }
+  if (window.matchMedia("(hover: hover) and (min-width: 900px)").matches) {
+    document.addEventListener("mousedown", function (event) {
+      if (pickButton && !pickButton.contains(event.target)) dropPick();
+    });
+    document.addEventListener("mouseup", function (event) {
+      if (pickButton || !(event.target instanceof Element) || !event.target.closest(".page") || event.target.closest("input, textarea, [data-ask-home], dialog")) return;
+      setTimeout(function () {
+        var selection = window.getSelection(), text = selection.toString().trim();
+        if (pickButton || text.length < 3 || !selection.rangeCount) return;
+        var address = askAddress(selection.getRangeAt(0).commonAncestorContainer);
+        if (!address) return;
+        var box = selection.getRangeAt(0).getBoundingClientRect();
+        pickButton = document.createElement("button");
+        pickButton.type = "button";
+        pickButton.className = "ask-pick";
+        pickButton.textContent = "Ask";
+        pickButton.style.left = Math.max(8, box.left + window.scrollX) + "px";
+        pickButton.style.top = (box.bottom + window.scrollY + 8) + "px";
+        pickButton.addEventListener("click", function () {
+          var url = new URL(address);
+          url.searchParams.set("selected", text.slice(0, 500));
+          dropPick();
+          openAsk(url.toString());
+        });
+        document.body.appendChild(pickButton);
+      }, 0);
+    });
+  }
 
   // Charts: the value under the pointer, or under a finger.
   document.querySelectorAll(".chart-plot").forEach(function (plot) {
@@ -334,7 +469,7 @@
       pick(planForm.elements.level.value);
       draw();
     }
-    document.addEventListener("submit", function () { sending = true; });
+    document.addEventListener("submit", function (event) { if (!event.target.matches("[data-ask-form]")) sending = true; });
     window.addEventListener("beforeunload", function (event) {
       if (!sending && dirty()) event.preventDefault();
     });

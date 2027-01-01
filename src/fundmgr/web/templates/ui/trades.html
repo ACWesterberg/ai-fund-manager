@@ -1,0 +1,22 @@
+{# Every fill, newest first. Paper has no amount beside real ones. #}
+{% extends "ui/level2.html" %}
+{% import "ui/_macros.html" as ui with context %}
+{% block content %}
+<div class="narrow stack">
+  <nav class="pills" aria-label="Which book">
+    {% for key, label in pills %}<a class="pill" href="{{ ui_prefix }}/trades?book={{ key }}"{% if key == book %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  {% for d in days %}
+  <section><h2 class="day-label muted">{{ d.label }}</h2>
+    <div class="card lab-rows">
+      {% for t in d.rows %}
+      <div class="more-row">{{ ui.mono(t.ticker or t.book, t.name or t.book) }}<span class="order-text"><b>{{ t.title }}</b><span class="sub">{{ t.sub }}</span></span><span class="more-amount">{{ t.amount }}</span></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}{{ ui.empty("No trades here", "They appear when a fill is booked or an account is synced.") }}
+  {% endfor %}
+  {% if left %}<p class="empty-action">{{ ui.button("Show more · " ~ left ~ " left", "soft", href=ui_prefix ~ "/trades?book=" ~ book ~ "&n=" ~ next_n) }}</p>{% endif %}
+  <p class="sub muted lab-foot">Paper fills are labelled and never counted in real totals</p>
+</div>
+{% endblock %}

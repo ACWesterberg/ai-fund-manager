@@ -17,7 +17,7 @@
   <section class="lab-page" aria-labelledby="headline">
     <p class="row lab-meta"><span class="sub muted">Lab · {{ when(run) }} · {{ run.n_runs }} run{{ "" if run.n_runs == 1 else "s" }}</span>
       {% if run.sleeve %}{{ ui.money_tag("paper" if run.sleeve.kind == "paper" else "real", inline=True) }}<span class="sub">{{ run.sleeve.name }}</span>
-      {% else %}<span class="tag outline inline">{{ run.tag }}</span>{% endif %}</p>
+      {% else %}<span class="tag outline inline">{{ run.tag }}</span>{% endif %}{{ ui.ask("run:" ~ run.id, "this generation") }}</p>
     <div>
       <h2 class="verdict" id="headline">{{ headline }}</h2>
       <p class="muted">{{ line }}</p>

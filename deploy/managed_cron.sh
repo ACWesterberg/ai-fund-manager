@@ -49,6 +49,11 @@ $BEGIN
 # accounts and the rules-only book do not have. 17:55 and not at the 17:30 close:
 # Yahoo's Nordic quotes are 15 minutes late. No model calls, no trades.
 55 17 * * 1-5 cd $REPO_DIR && .venv/bin/fund mark --if-trading-day >> data/logs/mark.log 2>&1
+# Sell limits and horizons of the accounts, hourly in the afternoon and through the
+# US session, at live prices. paper-track checks them too, but at 22:15, when every
+# market they trade on has closed. Alerts only when a limit is newly crossed; no model
+# calls. It ran on the Pi as a hand-written line, so the move to the Mac lost it.
+30 15-21 * * 1-5 cd $REPO_DIR && .venv/bin/fund paper-watch >> data/logs/paper_watch.log 2>&1
 # F-scores for the rules_shortlist shadow arm, fetched at a quiet time: inside
 # the Monday run Yahoo has just served 1,605 price histories and refuses the
 # statements. Cached a month, so later runs fetch only names new to the list.
@@ -67,7 +72,7 @@ rest="$(printf '%s\n' "$current" | awk -v b="$BEGIN" -v e="$END" '
     !skip')"
 # A job already added by hand outside the block would run twice — say so, and
 # leave it to the operator rather than guess which copy to keep.
-if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan|tickets)|earnings-watch|report-check|montrose-import --auto|rules-book|mark|shortlist-warm)'; then
+if printf '%s\n' "$rest" | grep -v '^[[:space:]]*#' | grep -qE 'fund (account-(sync --all|plan|tickets)|earnings-watch|report-check|montrose-import --auto|rules-book|mark|paper-watch|shortlist-warm)'; then
     echo "managed_cron: managed jobs already in the crontab outside the managed block — not adding them again"
     exit 0
 fi

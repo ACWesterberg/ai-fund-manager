@@ -2110,6 +2110,34 @@ def fscore_cmd(tickers: tuple[str, ...], as_of: str | None):
             click.echo(f"  {mark} {text}")
 
 
+@cli.command("refresh-universe")
+@click.option("--dry-run", is_flag=True, help="Show the changes and save nothing")
+@click.option("--notify", is_flag=True, help="Send the changes to Telegram")
+def refresh_universe_cmd(dry_run: bool, notify: bool):
+    """Free: bring the Nordic stock list up to date from Yahoo's screener.
+
+    Adds companies listed since the list was made, switches off names that have
+    stopped trading, and asks Montrose whether each new one can be bought there.
+    A reading that looks wrong changes nothing.
+    """
+    from fundmgr.data import listings
+    _cfg, store = _get_store()
+    try:
+        result = listings.refresh(store, dry_run=dry_run)
+    except Exception as exc:
+        text = f"Stock list not updated, the old one stays: {str(exc)[:200]}"
+        click.echo(f"⚠ {text}")
+        if notify:
+            from fundmgr.notify.send import send_telegram
+            send_telegram(f"⚠ {html.escape(text)}")
+        sys.exit(1)
+    click.echo(f"{datetime.utcnow():%Y-%m-%d %H:%M} UTC{' (dry run, nothing saved)' if dry_run else ''}")
+    click.echo(listings.summary(result, limit=500 if dry_run else 40))
+    if notify and not dry_run and (result.changed or result.waiting):
+        from fundmgr.notify.send import send_telegram
+        send_telegram("📋 " + html.escape(listings.summary(result)))
+
+
 @cli.command("shortlist-warm")
 def shortlist_warm_cmd():
     """Free: fetch the F-scores the rules_shortlist shadow arm will show next run.

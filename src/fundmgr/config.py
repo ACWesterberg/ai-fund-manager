@@ -425,7 +425,14 @@ def load_config(config_path: Path | None = None) -> AppConfig:
 
 
 def load_universe(universe_path: Path | None = None) -> list[UniverseTicker]:
+    """The list with the weekly refresh laid over it (`data/listings.py`)."""
+    from fundmgr.data import listings
     path = universe_path or CONFIG_DIR / "universe.csv"
+    return listings.overlay(read_universe(path), path)
+
+
+def read_universe(path: Path) -> list[UniverseTicker]:
+    """The file as it stands, without the refresh."""
     tickers = []
     with path.open() as f:
         for row in csv.DictReader(f):

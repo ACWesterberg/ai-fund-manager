@@ -18,6 +18,12 @@ def isolate_alias_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_refreshed_stock_list(tmp_path, monkeypatch):
+    """Read the committed list only, whatever this machine's weekly refresh has changed."""
+    monkeypatch.setattr("fundmgr.data.listings.DATA_DIR", tmp_path / "listings-data")
+
+
+@pytest.fixture(autouse=True)
 def no_live_llm_calls(monkeypatch):
     """Fail any unmocked LLM call instead of billing a real one.
 

@@ -135,6 +135,8 @@ def resolve_orderbook(yahoo: str, instruments: dict[str, dict], known: dict[str,
 
     stem = y.rsplit(".", 1)[0] if "." in y else y
     rows = search(stem.replace("-", " ")) or []
+    if not rows and "-" in stem:  # "SVEAF B" finds nothing where Montrose calls the share SVEAF
+        rows = search(stem.split("-")[0]) or []
     exact = [r for r in rows if _norm(r.get("ticker")) == stem]
     # Montrose drops the class for single-class listings: TRUE for TRUE-B.ST.
     prefix = [r for r in rows if stem.startswith(_norm(r.get("ticker")) + "-")]

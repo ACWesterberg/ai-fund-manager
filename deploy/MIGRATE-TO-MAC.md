@@ -12,8 +12,8 @@ Decisions this runbook follows (owner, 2026-12-21):
 - **DeepSwing is retired with the Pi**, and `trade.westerberg.dev` with it.
 - **Automatic login, FileVault off**, so the jobs come back by themselves after a restart.
 - **No Cloudflare Access** in front of `fund.westerberg.dev`; the app's own login is the gate.
-- **`paper-review --all` stays off** (it never ran on the Pi). `paper-watch` stays off too:
-  its checks still run every weekday inside `paper-track` at 22:15.
+- **`paper-review --all` stays off** (it never ran on the Pi). `paper-watch` does run
+  (owner, 2027-01-02): it was on by hand on the Pi, and is now in `deploy/managed_cron.sh`.
 
 ## What has to come across, and why all at once
 

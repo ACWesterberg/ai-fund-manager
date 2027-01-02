@@ -79,6 +79,20 @@ def test_a_missing_price_marks_nothing_rather_than_a_loss(paused, monkeypatch):
     assert store.get_nav_history() == []
 
 
+@pytest.mark.parametrize("trading, points", [(False, 0), (True, 1), (None, 1)])
+def test_the_daily_mark_skips_a_holiday_and_fails_open(paused, monkeypatch, trading, points):
+    _, store = paused
+    monkeypatch.setattr("fundmgr.data.quotes.live_prices", lambda ts: {t: 200.0 for t in ts})
+    monkeypatch.setattr(commands, "fetch_and_cache_benchmark", lambda *a, **k: True)
+    monkeypatch.setattr("fundmgr.data.market_hours.dominant_calendar", lambda path: "XSTO")
+    monkeypatch.setattr("fundmgr.data.market_hours.is_trading_day", lambda mic: trading)
+
+    result = CliRunner().invoke(commands.cli, ["mark", "--if-trading-day"])
+
+    assert result.exit_code == 0, result.output
+    assert len(store.get_nav_history()) == points
+
+
 # ── .env model/capital overrides reach the real fund's profile only ──────────
 
 def test_env_overrides_apply_to_the_default_profile_only(monkeypatch):

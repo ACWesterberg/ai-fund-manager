@@ -141,6 +141,8 @@
 # Rules-only paper book: the formula the model is measured against. Acts only when
 # the book is missing or its quarter is up. No model calls.
 # 15 10 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund rules-book --if-due --notify >> data/logs/rules_book.log 2>&1
+# The real fund's value, stored once a day after the Stockholm close. No model calls.
+# 55 17 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund mark --if-trading-day >> data/logs/mark.log 2>&1
 # F-scores for the rules_shortlist shadow arm, fetched outside the Monday run.
 # 40 18 * * 0,3 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund shortlist-warm >> data/logs/shortlist_warm.log 2>&1
 
@@ -170,10 +172,7 @@
 # nothing about what runs. Uncomment to start weekly sleeve reviews.
 # 0 18 * * 1 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund paper-review --all >> data/logs/paper_review.log 2>&1
 
-# Optional: intraday kill-line + horizon checks, if a daily sweep is too slow to
-# hear that a position has broken its max-drop line. Cheap (no LLM, live quotes)
-# and alerts are transition-based, so this cannot spam you. Uncomment to
-# check hourly during the NYSE session instead of only after the close.
+# Hourly kill-line and horizon checks at live quotes (deploy/managed_cron.sh installs it).
 # 30 15-21 * * 1-5 cd /home/alexander/Documents/ai-fund-manager && .venv/bin/fund paper-watch >> data/logs/paper_watch.log 2>&1
 
 
